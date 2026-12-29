@@ -19,6 +19,9 @@ class ManageSession {
 
     this.gameEditMode = false;
 
+    /** @var {Phaser.Game} game */
+    this.game = null;
+
     /** @var {Phaser.Scene} currentScene */
     this.currentScene = null; // To give access to the scene outside of the game
 

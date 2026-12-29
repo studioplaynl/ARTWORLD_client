@@ -110,7 +110,7 @@ function createHistory() {
     },
 
     getAt: (page) => {
-      const filtered = get(PlayerHistoryStore).reverse().filter((el) => el.indexOf(page) > -1);
+      const filtered = [...get(PlayerHistoryStore)].reverse().filter((el) => el.indexOf(page) > -1);
       if (filtered.length > 0) return filtered[0];
       return null;
     },

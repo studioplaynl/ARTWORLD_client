@@ -51,6 +51,7 @@
   import Notifications from './routes/components/Notifications.svelte';
   import EditHome from './routes/components/EditHome.svelte';
   import gameConfig from './routes/game/gameConfig';
+  import ManageSession from './routes/game/ManageSession';
   import { PlayerPos, PlayerLocation } from './routes/game/playerState';
   import { DEFAULT_APP } from './constants';
 
@@ -144,6 +145,7 @@
   async function startGame() {
     await tick();
     game = new Phaser.Game(gameConfig);
+    ManageSession.game = game;
   }
 
   const routes = {

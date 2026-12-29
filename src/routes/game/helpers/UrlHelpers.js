@@ -90,6 +90,7 @@ export function getAllScenes(obj, options = {}) {
 
 // get info back about a specific scene from the SCENE_INFO object
 export function getSceneInfo(obj, targetScene) {
+  if (!targetScene) return null;
   for (let key in obj) {
     if (typeof obj[key] === 'object' && obj[key] !== null) {
       if (obj[key].scene === targetScene) {
@@ -117,7 +118,7 @@ export function findParentScenes(location, scenes, parents = []) {
     if (scene.children) {
       // console.log('Checking children of scene:', scene.scene);
       const result = findParentScenes(location, scene.children, [...parents, scene.scene]);
-      if (result) {
+      if (result && result.length > 0) {
         // console.log('Found result in children! Result:', result);
         return result;
       }
@@ -163,7 +164,7 @@ export function parseURL() {
   // In case of error in url
   if (parts.length < 1) return;
 
-  let appName = parts[1].toString().toLowerCase();
+  let appName = (parts[1] || '').toString().toLowerCase();
   const previousAppName = get(CurrentApp);
   // dlog("appName: ", appName, " previousAppName: ", previousAppName)
 
@@ -199,7 +200,7 @@ export function parseURL() {
       );
     } else {
       // when the app just launched ManageSession.currentScene is null
-      if (typeof ManageSession.currentScene === 'undefined') return;
+      if (!ManageSession.currentScene) return;
 
       SceneSwitcher.pauseSceneStartApp(
         ManageSession.currentScene,
@@ -263,8 +264,8 @@ export function parseQueryString() {
     // scene size when onboarding the scene
     const currentLocation = get(PlayerLocation);
 
-    // scene is not loaded, getting the info from SCENE_INFO
-    const sceneInfo = SCENE_INFO.find((obj) => obj.scene === currentLocation.scene);
+    // scene is not loaded, getting the info from SCENE_INFO (recursively to include child worlds)
+    const sceneInfo = getSceneInfo(SCENE_INFO, currentLocation.scene);
 
     if (sceneInfo) {
       // dlog ("currentScene, sceneInfo", currentScene, sceneInfo)
@@ -290,7 +291,7 @@ export function parseQueryString() {
       if (pos.y !== queryY) {
         if (Number.isNaN(queryY)) {
           // set it to prev player pos
-          newPlayerPosition.y = Math.max(minX, Math.min(pos.y, maxX));
+          newPlayerPosition.y = Math.max(minY, Math.min(pos.y, maxY));
         } else {
           newPlayerPosition.y = Math.max(minY, Math.min(queryY, maxY));
         }

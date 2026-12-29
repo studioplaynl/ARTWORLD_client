@@ -180,7 +180,7 @@ class SceneSwitcher {
     // Try multiple ways to get the scene
     let sceneToResume = this.pausedScene || 
                         ManageSession.currentScene || 
-                        (this.pausedSceneKey && ManageSession.game.scene.getScene(this.pausedSceneKey));
+                        (this.pausedSceneKey && ManageSession.game?.scene?.getScene(this.pausedSceneKey));
 
     if (!sceneToResume) {
       console.error('Failed to find scene to resume', {
