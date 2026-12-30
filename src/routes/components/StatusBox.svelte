@@ -88,7 +88,12 @@
   <!-- currentUser => is dit mijn profiel of van iemand anders -->
     {#if currentUser || role === 'admin' || role === 'moderator'}
       {#if row.value.status !== OBJECT_STATE_IN_TRASH}
-        <button type="button" disabled="{isUpdating}" on:click="{change}">
+        <button
+          type="button"
+          class="clear-button-styles"
+          disabled="{isUpdating}"
+          on:click="{change}"
+        >
           <img
             src="{row.permission_read
               ? '/assets/SHB/svg/AW-icon-visible.svg'
@@ -96,7 +101,7 @@
             alt="Toggle visibility" />
         </button>
       {:else}
-        <button type="button" on:click="{restore}">
+        <button type="button" class="clear-button-styles" on:click="{restore}">
           <img
             alt="undo trash, restore artwork"
             class="icon"

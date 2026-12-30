@@ -43,8 +43,7 @@
     accountLoaded &&
     Boolean(id) &&
     emailValid &&
-    usernameValid &&
-    passwordCheckValid;
+    usernameValid;
 
   // location
   let type;

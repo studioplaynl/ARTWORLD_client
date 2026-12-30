@@ -325,10 +325,11 @@ const moderatorLikedStore = writable([]);
 export const ModeratorLiked = {
   subscribe: moderatorLikedStore.subscribe,
   set: moderatorLikedStore.set,
-  get: async () => {
+  update: moderatorLikedStore.update,
+  get: async (forceRefresh = false) => {
     const localLikedArray = get(moderatorLikedStore);
 
-    if (!!localLikedArray && localLikedArray.length > 0) {
+    if (!forceRefresh && !!localLikedArray && localLikedArray.length > 0) {
       return localLikedArray;
     }
 
@@ -346,6 +347,32 @@ export const ModeratorLiked = {
     const i = likedArray.findIndex((element) => element.key === key);
     if (i > -1) return likedArray[i].value;
     return undefined;
+  },
+
+  create: async (key, value) => {
+    const likedArray = get(moderatorLikedStore);
+    if (likedArray.find((element) => element.key === key)) return likedArray;
+
+    const result = await updateObjectAdmin(
+      MODERATOR_LIKED_ID,
+      'liked',
+      key,
+      value,
+      true,
+    );
+    if (!result || result.status !== 'succes') {
+      throw new Error(result?.status || 'Failed to like artwork');
+    }
+    const next = [...likedArray, { key, value }];
+    ModeratorLiked.set(next);
+    return next;
+  },
+
+  delete: async (key) => {
+    await deleteObjectAdmin(MODERATOR_LIKED_ID, 'liked', key);
+    moderatorLikedStore.update((likedItems) =>
+      likedItems.filter((element) => element.key !== key),
+    );
   },
 };
 

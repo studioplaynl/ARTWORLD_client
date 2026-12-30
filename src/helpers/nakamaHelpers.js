@@ -325,12 +325,14 @@ export async function getObject(collection, key, userID) {
   return objects.objects[0];
 }
 
-export async function listAllObjects(type, id, limit, cursor) {
+export async function listAllObjects(type, id, limit, cursor, orderBy, orderDir) {
   const payload = {
     type,
     id,
     limit,
     cursor,
+    orderBy,
+    orderDir,
   };
   const rpcid = 'list_all_storage_object';
   const session = get(Session);

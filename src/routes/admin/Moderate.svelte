@@ -14,6 +14,8 @@
     updateObjectAdmin,
   } from '../../helpers/nakamaHelpers';
   import { Profile, Error as ErrorStore } from '../../session';
+  import { ModeratorLiked } from '../../storage';
+  import { returnPartsOfArtUrl } from '../game/helpers/UrlHelpers';
   import StatusComp from '../components/StatusBox.svelte';
   import DeleteComp from '../components/DeleteButton.svelte';
   import DownloadComp from '../components/DownloadButton.svelte';
@@ -65,6 +67,8 @@
   };
 
   let SelectedApp = 'drawing';
+  let sortBy = 'update_time'; // 'update_time' | 'create_time'
+  let sortDir = 'desc'; // 'desc' | 'asc'
   let nextCursor;
   let cursorHistory = [undefined];
   let activeRequestId = 0;
@@ -76,6 +80,21 @@
   let art = [];
   let trash = [];
   let CurrentUser;
+  let likeBusyKeys = new Set();
+
+  $: likedByUser1Keys = new Set(
+    Array.isArray($ModeratorLiked)
+      ? $ModeratorLiked.map((item) => item?.key).filter(Boolean)
+      : [],
+  );
+
+  ModeratorLiked.get(true).catch((err) => {
+    ErrorStore.set(
+      typeof err === 'string'
+        ? err
+        : err?.message || 'Failed to load user1 likes',
+    );
+  });
 
   // Bulk selection & confirmation state
   let selectedArtIds = new Set();
@@ -181,23 +200,89 @@
   let playbackTimer = null;
 
   const columns = [
-    'Type',
-    'Preview',
-    'Title',
-    'Date',
-    'Username',
-    'Status',
-    'Download',
-    'Delete',
+    { label: 'Type', center: true },
+    { label: 'Preview', center: false },
+    { label: 'Title', center: false },
+    { label: 'Date', center: false, isDate: true },
+    { label: 'Username', center: false },
+    { label: 'Like', center: true },
+    { label: 'Status', center: true },
+    { label: 'Download', center: true },
+    { label: 'Delete', center: true },
   ];
 
+  function pad2(n) {
+    return n < 10 ? `0${n}` : `${n}`;
+  }
+
   function formatDate(timestamp) {
+    if (!timestamp) return '—';
     const d = new Date(timestamp);
-    return `${d.getHours()}:${
-      d.getMinutes() < 10 ? '0' : ''
-    }${d.getMinutes()} ${d.getDate() < 10 ? '0' : ''}${d.getDate()}/${
-      d.getMonth() + 1
-    }/${d.getFullYear()}`;
+    if (Number.isNaN(d.getTime())) return '—';
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())} ${pad2(d.getDate())}/${pad2(
+      d.getMonth() + 1,
+    )}/${d.getFullYear()}`;
+  }
+
+  function getItemDate(item) {
+    if (!item) return null;
+    if (sortBy === 'create_time') {
+      return item.create_time || item.update_time;
+    }
+    return item.update_time;
+  }
+
+  function getSortTimestamp(item, field) {
+    const raw = field === 'create_time'
+      ? (item?.create_time || item?.update_time)
+      : item?.update_time;
+    if (!raw) return 0;
+    const ms = new Date(raw).getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  function sortRows(rows, field, dir) {
+    const factor = dir === 'asc' ? 1 : -1;
+    return [...rows].sort(
+      (a, b) => (getSortTimestamp(a, field) - getSortTimestamp(b, field)) * factor,
+    );
+  }
+
+  function buildModeratorLikePayload(item) {
+    const url = item?.value?.url || item?.url || '';
+    const parts = url ? returnPartsOfArtUrl(url) : null;
+    return {
+      user_id: item?.user_id || parts?.userId || '',
+      collection: item?.collection || parts?.artType || '',
+      key: item.key,
+      version: item?.version ?? item?.value?.version ?? 0,
+      url,
+    };
+  }
+
+  async function toggleModeratorLike(item) {
+    if (!item?.key || likeBusyKeys.has(item.key)) return;
+    const nextBusy = new Set(likeBusyKeys);
+    nextBusy.add(item.key);
+    likeBusyKeys = nextBusy;
+
+    try {
+      if (likedByUser1Keys.has(item.key)) {
+        await ModeratorLiked.delete(item.key);
+      } else {
+        await ModeratorLiked.create(item.key, buildModeratorLikePayload(item));
+      }
+    } catch (err) {
+      ErrorStore.set(
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to update user1 like',
+      );
+    } finally {
+      const doneBusy = new Set(likeBusyKeys);
+      doneBusy.delete(item.key);
+      likeBusyKeys = doneBusy;
+    }
   }
 
   function getTypeIcon(collection) {
@@ -464,6 +549,8 @@
         undefined,
         limit,
         requestCursor,
+        sortBy,
+        sortDir,
       );
     } catch (err) {
       if (requestId !== activeRequestId) return;
@@ -479,7 +566,8 @@
 
     const nextPageCursor =
       Array.isArray(objects) && objects.length >= limit
-        ? objects[objects.length - 1]?.update_time
+        ? (objects[objects.length - 1]?.[sortBy] ||
+          objects[objects.length - 1]?.update_time)
         : undefined;
 
     if (!Array.isArray(objects)) {
@@ -522,8 +610,8 @@
       }
     }
 
-    art = nextArt;
-    trash = nextTrash;
+    art = sortRows(nextArt, sortBy, sortDir);
+    trash = sortRows(nextTrash, sortBy, sortDir);
     nextCursor = nextPageCursor;
   }
 
@@ -535,42 +623,88 @@
     nextCursor = undefined;
     getArt();
   }
+
+  function changeSort(nextBy, nextDir = sortDir) {
+    if (sortBy === nextBy && sortDir === nextDir) return;
+    sortBy = nextBy;
+    sortDir = nextDir;
+    cursorHistory = [undefined];
+    nextCursor = undefined;
+    getArt();
+  }
+
+  function toggleSortDir() {
+    changeSort(sortBy, sortDir === 'desc' ? 'asc' : 'desc');
+  }
 </script>
 
 <svelte:window on:keydown={handleWindowKeydown} />
 
 <div class="box">
-  <h1>kunstwerken</h1>
-  <div class="buttonbox">
-    <button
-      class:unactive="{!canGoBack}"
-      disabled="{!canGoBack}"
-      on:click="{() => {
-        if (canGoBack) getArt('back');
-      }}"
-    >
-      &lt;
-    </button>
-    {#each APP_TABS as tab (tab.id)}
+  <div class="moderate-scroll">
+    <h1>kunstwerken</h1>
+    <div class="buttonbox">
       <button
-        class:unactive="{SelectedApp !== tab.id}"
+        class="nav-btn"
+        class:unactive="{!canGoBack}"
+        disabled="{!canGoBack}"
+        aria-label="Previous page"
         on:click="{() => {
-          handleChange(tab.id);
+          if (canGoBack) getArt('back');
         }}"
       >
-        {tab.label}
+        &lt;
       </button>
-    {/each}
-    <button
-      class:unactive="{!canGoNext}"
-      disabled="{!canGoNext}"
-      on:click="{() => {
-        if (canGoNext) getArt('next');
-      }}"
-    >
-      &gt;
-    </button>
-  </div>
+      {#each APP_TABS as tab (tab.id)}
+        <button
+          class:unactive="{SelectedApp !== tab.id}"
+          on:click="{() => {
+            handleChange(tab.id);
+          }}"
+        >
+          {tab.label}
+        </button>
+      {/each}
+      <button
+        class="nav-btn"
+        class:unactive="{!canGoNext}"
+        disabled="{!canGoNext}"
+        aria-label="Next page"
+        on:click="{() => {
+          if (canGoNext) getArt('next');
+        }}"
+      >
+        &gt;
+      </button>
+    </div>
+
+    <div class="sort-bar">
+      <span class="sort-label">Sort by:</span>
+      <button
+        type="button"
+        class="sort-btn"
+        class:unactive={sortBy !== 'update_time'}
+        on:click={() => changeSort('update_time')}
+      >
+        Modification date
+      </button>
+      <button
+        type="button"
+        class="sort-btn"
+        class:unactive={sortBy !== 'create_time'}
+        on:click={() => changeSort('create_time')}
+      >
+        Creation date
+      </button>
+      <button
+        type="button"
+        class="sort-btn sort-dir-btn"
+        on:click={toggleSortDir}
+        aria-label="Toggle sort direction"
+      >
+        {sortDir === 'desc' ? 'Newest ↓' : 'Oldest ↑'}
+      </button>
+    </div>
 
   {#if selectedArtRows.length > 0}
     <div class="bulk-bar">
@@ -610,13 +744,27 @@
         />
       </span>
       {#each columns as column}
-        <span>{column}</span>
+        {#if column.isDate}
+          <button
+            type="button"
+            class="header-sort-btn"
+            on:click={toggleSortDir}
+            title="Toggle sort direction"
+          >
+            {sortBy === 'create_time' ? 'Created' : 'Modified'}
+            {sortDir === 'desc' ? '↓' : '↑'}
+          </button>
+        {:else}
+          <span class:center-col={column.center}>{column.label}</span>
+        {/if}
       {/each}
     </div>
 
     {#each art as item (`${item.user_id}:${item.collection}:${item.key}`)}
       {@const typeIcon = getTypeIcon(item.collection)}
       {@const isSelected = selectedArtIds.has(rowId(item))}
+      {@const isLikedByUser1 = likedByUser1Keys.has(item.key)}
+      {@const isLikeBusy = likeBusyKeys.has(item.key)}
       <div class="art-row" class:selected={isSelected}>
         <span class="select-col">
           <input
@@ -640,11 +788,13 @@
             on:click={() => openLightbox(item)}
             aria-label="Inspect {item.value?.displayname || 'artwork'}"
           >
-            <img
-              src={item.previewUrl}
-              alt={item.value?.displayname || 'Preview'}
-              class:spritesheet={isMultiFrameCollection(item.collection)}
-            />
+            {#if item.previewUrl}
+              <img
+                src={item.previewUrl}
+                alt={item.value?.displayname || 'Preview'}
+                class:spritesheet={isMultiFrameCollection(item.collection)}
+              />
+            {/if}
           </button>
         </span>
         <span class="title">
@@ -654,10 +804,28 @@
           />
         </span>
         <span class="date">
-          {formatDate(item.update_time)}
+          {formatDate(getItemDate(item))}
         </span>
         <span class="username">
           <a href="/#/profile/{item.user_id}">{item.username}</a>
+        </span>
+        <span class="like">
+          <button
+            type="button"
+            class="clear-button-styles like-btn"
+            disabled={isLikeBusy}
+            aria-pressed={isLikedByUser1}
+            title={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
+            aria-label={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
+            on:click={() => toggleModeratorLike(item)}
+          >
+            <img
+              src={isLikedByUser1
+                ? 'assets/SHB/svg/AW-icon-heart-full-red.svg'
+                : 'assets/SHB/svg/AW-icon-heart.svg'}
+              alt={isLikedByUser1 ? 'Liked by user1' : 'Not liked by user1'}
+            />
+          </button>
         </span>
         <span class="status">
           <StatusComp
@@ -728,13 +896,27 @@
           />
         </span>
         {#each columns as column}
-          <span>{column}</span>
+          {#if column.isDate}
+            <button
+              type="button"
+              class="header-sort-btn"
+              on:click={toggleSortDir}
+              title="Toggle sort direction"
+            >
+              {sortBy === 'create_time' ? 'Created' : 'Modified'}
+              {sortDir === 'desc' ? '↓' : '↑'}
+            </button>
+          {:else}
+            <span class:center-col={column.center}>{column.label}</span>
+          {/if}
         {/each}
       </div>
 
       {#each trash as item (`${item.user_id}:${item.collection}:${item.key}`)}
         {@const typeIcon = getTypeIcon(item.collection)}
         {@const isSelected = selectedTrashIds.has(rowId(item))}
+        {@const isLikedByUser1 = likedByUser1Keys.has(item.key)}
+        {@const isLikeBusy = likeBusyKeys.has(item.key)}
         <div class="art-row" class:selected={isSelected}>
           <span class="select-col">
             <input
@@ -758,11 +940,13 @@
               on:click={() => openLightbox(item)}
               aria-label="Inspect {item.value?.displayname || 'artwork'}"
             >
-              <img
-                src={item.previewUrl}
-                alt={item.value?.displayname || 'Preview'}
-                class:spritesheet={isMultiFrameCollection(item.collection)}
-              />
+              {#if item.previewUrl}
+                <img
+                  src={item.previewUrl}
+                  alt={item.value?.displayname || 'Preview'}
+                  class:spritesheet={isMultiFrameCollection(item.collection)}
+                />
+              {/if}
             </button>
           </span>
           <span class="title">
@@ -772,10 +956,28 @@
             />
           </span>
           <span class="date">
-            {formatDate(item.update_time)}
+            {formatDate(getItemDate(item))}
           </span>
           <span class="username">
             <a href="/#/profile/{item.user_id}">{item.username}</a>
+          </span>
+          <span class="like">
+            <button
+              type="button"
+              class="clear-button-styles like-btn"
+              disabled={isLikeBusy}
+              aria-pressed={isLikedByUser1}
+              title={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
+              aria-label={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
+              on:click={() => toggleModeratorLike(item)}
+            >
+              <img
+                src={isLikedByUser1
+                  ? 'assets/SHB/svg/AW-icon-heart-full-red.svg'
+                  : 'assets/SHB/svg/AW-icon-heart.svg'}
+                alt={isLikedByUser1 ? 'Liked by user1' : 'Not liked by user1'}
+              />
+            </button>
           </span>
           <span class="status">
             <StatusComp
@@ -800,35 +1002,40 @@
     </div>
   {/if}
 
-  <div class="buttonbox">
-    <button
-      class:unactive="{!canGoBack}"
-      disabled="{!canGoBack}"
-      on:click="{() => {
-        if (canGoBack) getArt('back');
-      }}"
-    >
-      &lt;
-    </button>
-    {#each APP_TABS as tab (tab.id)}
+    <div class="buttonbox">
       <button
-        class:unactive="{SelectedApp !== tab.id}"
+        class="nav-btn"
+        class:unactive="{!canGoBack}"
+        disabled="{!canGoBack}"
+        aria-label="Previous page"
         on:click="{() => {
-          handleChange(tab.id);
+          if (canGoBack) getArt('back');
         }}"
       >
-        {tab.label}
+        &lt;
       </button>
-    {/each}
-    <button
-      class:unactive="{!canGoNext}"
-      disabled="{!canGoNext}"
-      on:click="{() => {
-        if (canGoNext) getArt('next');
-      }}"
-    >
-      &gt;
-    </button>
+      {#each APP_TABS as tab (tab.id)}
+        <button
+          class:unactive="{SelectedApp !== tab.id}"
+          on:click="{() => {
+            handleChange(tab.id);
+          }}"
+        >
+          {tab.label}
+        </button>
+      {/each}
+      <button
+        class="nav-btn"
+        class:unactive="{!canGoNext}"
+        disabled="{!canGoNext}"
+        aria-label="Next page"
+        on:click="{() => {
+          if (canGoNext) getArt('next');
+        }}"
+      >
+        &gt;
+      </button>
+    </div>
   </div>
   <button
     class="app-close"
@@ -943,21 +1150,39 @@
               </a>
               <span class="lightbox-dot">&bull;</span>
               <span class="lightbox-collection">{inspectedItem.collection}</span>
-              {#if inspectedItem.update_time}
+              {#if getItemDate(inspectedItem)}
                 <span class="lightbox-dot">&bull;</span>
-                <span>{formatDate(inspectedItem.update_time)}</span>
+                <span>{formatDate(getItemDate(inspectedItem))}</span>
               {/if}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          class="lightbox-close"
-          on:click={closeLightbox}
-          aria-label="Close preview"
-        >
-          <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />
-        </button>
+        <div class="lightbox-actions">
+          <button
+            type="button"
+            class="clear-button-styles like-btn"
+            disabled={likeBusyKeys.has(inspectedItem.key)}
+            aria-pressed={likedByUser1Keys.has(inspectedItem.key)}
+            title={likedByUser1Keys.has(inspectedItem.key) ? 'Unlike as user1' : 'Like as user1'}
+            aria-label={likedByUser1Keys.has(inspectedItem.key) ? 'Unlike as user1' : 'Like as user1'}
+            on:click={() => toggleModeratorLike(inspectedItem)}
+          >
+            <img
+              src={likedByUser1Keys.has(inspectedItem.key)
+                ? 'assets/SHB/svg/AW-icon-heart-full-red.svg'
+                : 'assets/SHB/svg/AW-icon-heart.svg'}
+              alt={likedByUser1Keys.has(inspectedItem.key) ? 'Liked by user1' : 'Not liked by user1'}
+            />
+          </button>
+          <button
+            type="button"
+            class="lightbox-close"
+            on:click={closeLightbox}
+            aria-label="Close preview"
+          >
+            <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />
+          </button>
+        </div>
       </div>
 
       <div class="lightbox-stage">
@@ -1016,6 +1241,23 @@
 {/if}
 
 <style>
+  .box {
+    max-height: calc(100vh - 120px);
+    max-width: min(1240px, 95vw);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    box-sizing: border-box;
+  }
+
+  .moderate-scroll {
+    overflow-y: auto;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+
   .art-list {
     width: 100%;
     border: 1px solid #ccc;
@@ -1025,7 +1267,7 @@
 
   .header {
     display: grid;
-    grid-template-columns: 36px 40px 64px 200px 150px 150px 80px 80px 80px;
+    grid-template-columns: 36px 44px 64px 200px 150px 150px 64px 72px 80px 72px;
     padding: 0.5rem;
     background: #f5f5f5;
     font-weight: bold;
@@ -1034,13 +1276,89 @@
     align-items: center;
   }
 
+  .header .center-col {
+    text-align: center;
+  }
+
+  .header-sort-btn {
+    background: transparent;
+    color: inherit;
+    font-weight: bold;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .header-sort-btn:hover {
+    text-decoration: underline;
+  }
+
   .art-row {
     display: grid;
-    grid-template-columns: 36px 40px 64px 200px 150px 150px 80px 80px 80px;
+    grid-template-columns: 36px 44px 64px 200px 150px 150px 64px 72px 80px 72px;
     padding: 0.35rem 0.5rem;
     border-bottom: 1px solid #eee;
     gap: 0.5rem;
     align-items: center;
+  }
+
+  .type-icon,
+  .like,
+  .status,
+  .download,
+  .delete {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .like-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+  }
+
+  .like-btn img {
+    width: 26px;
+    height: 26px;
+    display: block;
+  }
+
+  .like-btn:disabled {
+    opacity: 0.5;
+    cursor: wait;
+  }
+
+  .sort-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0;
+  }
+
+  .sort-label {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #555;
+  }
+
+  .sort-btn {
+    padding: 0.35rem 0.85rem;
+    font-size: 0.85rem;
+    margin: 0;
+  }
+
+  .sort-dir-btn {
+    background-color: #f3ebff;
+    color: #7300ed;
+    border: 1px solid #7300ed;
   }
 
   .art-row:hover {
@@ -1147,8 +1465,8 @@
   .preview-btn {
     padding: 0;
     margin: 0;
-    border: none;
-    background: transparent;
+    border: 1px solid #e5e5e5;
+    background: #fafafa;
     cursor: zoom-in;
     display: block;
     width: 64px;
@@ -1220,12 +1538,35 @@
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
     gap: 0.5rem;
     margin: 1rem 0;
   }
 
+  .buttonbox button {
+    margin: 0;
+  }
+
+  .buttonbox button.nav-btn {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
   button.unactive {
-    background-color: grey;
+    background-color: #e0e0e0;
+    color: #555;
+  }
+
+  button.unactive:disabled {
+    background-color: #e0e0e0;
+    color: #999;
+    cursor: not-allowed;
   }
 
   .lightbox-backdrop {
@@ -1297,6 +1638,13 @@
 
   .lightbox-collection {
     text-transform: capitalize;
+  }
+
+  .lightbox-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
   }
 
   .lightbox-close {

@@ -8,7 +8,7 @@
   export const client = new Client(
     import.meta.env.VITE_NAKAMA_SERVER_TOKEN,
     import.meta.env.VITE_IP_ADDRESS,
-    import.meta.env.VITE_PORT,
+    '7350',
     SSL,
   );
 </script>
