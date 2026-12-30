@@ -64,7 +64,7 @@
   };
 
   let SelectedApp = 'drawing';
-  let sortBy = 'update_time'; // 'update_time' | 'create_time'
+  let sortBy = 'update_time'; // 'update_time' | 'create_time' | 'username' | 'display_name'
   let sortDir = 'desc'; // 'desc' | 'asc'
   let nextCursor;
   let cursorHistory = [undefined];
@@ -190,8 +190,9 @@
     { label: 'Type', center: true },
     { label: 'Preview', center: false },
     { label: 'Title', center: false },
-    { label: 'Date', center: false, isDate: true },
-    { label: 'Name', center: false },
+    { label: 'Date', center: false, sortKey: 'date' },
+    { label: 'Username', center: false, sortKey: 'username' },
+    { label: 'Name', center: false, sortKey: 'display_name' },
     { label: 'Like', center: true },
     { label: 'Status', center: true },
     { label: 'Download', center: true },
@@ -534,9 +535,12 @@
 
     if (requestId !== activeRequestId) return;
 
+    const isOffsetSort = sortBy === 'username' || sortBy === 'display_name';
     const nextPageCursor =
       Array.isArray(objects) && objects.length >= limit
-        ? objects[objects.length - 1]?.[sortBy] || objects[objects.length - 1]?.update_time
+        ? isOffsetSort
+          ? (typeof requestCursor === 'number' ? requestCursor : 0) + objects.length
+          : objects[objects.length - 1]?.[sortBy] || objects[objects.length - 1]?.update_time
         : undefined;
 
     if (!Array.isArray(objects)) {
@@ -613,9 +617,27 @@
     getArt();
   }
 
+  function handleColumnSort(sortKey) {
+    if (sortKey === 'date') {
+      if (sortBy === 'update_time' || sortBy === 'create_time') {
+        toggleSortDir();
+      } else {
+        changeSort('update_time', 'desc');
+      }
+      return;
+    }
+    if (sortBy === sortKey) {
+      toggleSortDir();
+    } else {
+      changeSort(sortKey, 'asc');
+    }
+  }
+
   function toggleSortDir() {
     changeSort(sortBy, sortDir === 'desc' ? 'asc' : 'desc');
   }
+
+  $: isTextSort = sortBy === 'username' || sortBy === 'display_name';
 </script>
 
 <svelte:window on:keydown={handleWindowKeydown} />
@@ -664,7 +686,7 @@
         type="button"
         class="sort-btn"
         class:unactive={sortBy !== 'update_time'}
-        on:click={() => changeSort('update_time')}
+        on:click={() => changeSort('update_time', 'desc')}
       >
         Modification date
       </button>
@@ -672,12 +694,32 @@
         type="button"
         class="sort-btn"
         class:unactive={sortBy !== 'create_time'}
-        on:click={() => changeSort('create_time')}
+        on:click={() => changeSort('create_time', 'desc')}
       >
         Creation date
       </button>
+      <button
+        type="button"
+        class="sort-btn"
+        class:unactive={sortBy !== 'username'}
+        on:click={() => changeSort('username', 'asc')}
+      >
+        Username
+      </button>
+      <button
+        type="button"
+        class="sort-btn"
+        class:unactive={sortBy !== 'display_name'}
+        on:click={() => changeSort('display_name', 'asc')}
+      >
+        Name
+      </button>
       <button type="button" class="sort-btn sort-dir-btn" on:click={toggleSortDir} aria-label="Toggle sort direction">
-        {sortDir === 'desc' ? 'Newest ↓' : 'Oldest ↑'}
+        {#if isTextSort}
+          {sortDir === 'asc' ? 'A → Z ↑' : 'Z → A ↓'}
+        {:else}
+          {sortDir === 'desc' ? 'Newest ↓' : 'Oldest ↑'}
+        {/if}
       </button>
     </div>
 
@@ -719,10 +761,29 @@
           />
         </span>
         {#each columns as column}
-          {#if column.isDate}
-            <button type="button" class="header-sort-btn" on:click={toggleSortDir} title="Toggle sort direction">
+          {#if column.sortKey === 'date'}
+            <button
+              type="button"
+              class="header-sort-btn"
+              on:click={() => handleColumnSort('date')}
+              title="Sort by date"
+            >
               {sortBy === 'create_time' ? 'Created' : 'Modified'}
-              {sortDir === 'desc' ? '↓' : '↑'}
+              {#if !isTextSort}
+                {sortDir === 'desc' ? '↓' : '↑'}
+              {/if}
+            </button>
+          {:else if column.sortKey}
+            <button
+              type="button"
+              class="header-sort-btn"
+              on:click={() => handleColumnSort(column.sortKey)}
+              title="Sort by {column.label}"
+            >
+              {column.label}
+              {#if sortBy === column.sortKey}
+                {sortDir === 'asc' ? '↑' : '↓'}
+              {/if}
             </button>
           {:else}
             <span class:center-col={column.center}>{column.label}</span>
@@ -777,9 +838,11 @@
           <span class="date">
             {formatDate(getItemDate(item))}
           </span>
-          <span class="username" title={item.display_name ? `${item.username} (${item.display_name})` : item.username}>
-            <a href="/#/profile/{item.user_id}">{item.username}</a>{#if item.display_name}
-              <span class="display-name">({item.display_name})</span>{/if}
+          <span class="username" title={item.username}>
+            <a href="/#/profile/{item.user_id}">{item.username}</a>
+          </span>
+          <span class="display-name-col" title={item.display_name || ''}>
+            {item.display_name || ''}
           </span>
           <span class="like">
             <button
@@ -877,10 +940,29 @@
             />
           </span>
           {#each columns as column}
-            {#if column.isDate}
-              <button type="button" class="header-sort-btn" on:click={toggleSortDir} title="Toggle sort direction">
+            {#if column.sortKey === 'date'}
+              <button
+                type="button"
+                class="header-sort-btn"
+                on:click={() => handleColumnSort('date')}
+                title="Sort by date"
+              >
                 {sortBy === 'create_time' ? 'Created' : 'Modified'}
-                {sortDir === 'desc' ? '↓' : '↑'}
+                {#if !isTextSort}
+                  {sortDir === 'desc' ? '↓' : '↑'}
+                {/if}
+              </button>
+            {:else if column.sortKey}
+              <button
+                type="button"
+                class="header-sort-btn"
+                on:click={() => handleColumnSort(column.sortKey)}
+                title="Sort by {column.label}"
+              >
+                {column.label}
+                {#if sortBy === column.sortKey}
+                  {sortDir === 'asc' ? '↑' : '↓'}
+                {/if}
               </button>
             {:else}
               <span class:center-col={column.center}>{column.label}</span>
@@ -937,12 +1019,11 @@
             <span class="date">
               {formatDate(getItemDate(item))}
             </span>
-            <span
-              class="username"
-              title={item.display_name ? `${item.username} (${item.display_name})` : item.username}
-            >
-              <a href="/#/profile/{item.user_id}">{item.username}</a>{#if item.display_name}
-                <span class="display-name">({item.display_name})</span>{/if}
+            <span class="username" title={item.username}>
+              <a href="/#/profile/{item.user_id}">{item.username}</a>
+            </span>
+            <span class="display-name-col" title={item.display_name || ''}>
+              {item.display_name || ''}
             </span>
             <span class="like">
               <button
@@ -1194,7 +1275,7 @@
 
   .header {
     display: grid;
-    grid-template-columns: 36px 44px 64px 200px 150px 190px 64px 72px 80px 72px;
+    grid-template-columns: 36px 44px 64px 180px 145px 120px 130px 60px 68px 76px 68px;
     padding: 0.5rem;
     background: #f5f5f5;
     font-weight: bold;
@@ -1225,7 +1306,7 @@
 
   .art-row {
     display: grid;
-    grid-template-columns: 36px 44px 64px 200px 150px 190px 64px 72px 80px 72px;
+    grid-template-columns: 36px 44px 64px 180px 145px 120px 130px 60px 68px 76px 68px;
     padding: 0.35rem 0.5rem;
     border-bottom: 1px solid #eee;
     gap: 0.5rem;
@@ -1258,9 +1339,8 @@
     background-color: transparent;
   }
 
-  .display-name {
-    color: #666;
-    font-size: 0.85em;
+  .display-name-col {
+    color: #555;
   }
 
   .like-btn img {
