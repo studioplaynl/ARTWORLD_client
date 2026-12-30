@@ -3,10 +3,14 @@
   import { STOPMOTION_FPS } from '../../constants';
 
   const TOTAL_ART_CARDS = 14;
+  const CACHE_STORAGE_KEY = 'artworld_featured_art_v1';
+  const WARMUP_RETRY_DELAYS_MS = [2500, 6000];
 
   let tiles = [];
+  let fallbackQueue = [];
   let animTick = 0;
   let animInterval;
+  let retryTimer;
   let destroyed = false;
   let controller;
 
@@ -17,6 +21,10 @@
       [arr[i], arr[j]] = [arr[j], arr[i]];
     }
     return arr;
+  }
+
+  function isMultiFrame(collection) {
+    return collection === 'stopmotion' || collection === 'animalchallenge';
   }
 
   function parseItems(data) {
@@ -32,23 +40,52 @@
     return [];
   }
 
-  function buildSlots(items) {
-    if (items.length === 0) return [];
+  function readCachedItems() {
+    try {
+      const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item) => item && typeof item.url === 'string' && item.url.length > 0,
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  function writeCachedItems(items) {
+    try {
+      localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(items));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }
+
+  function applyItems(items) {
+    if (items.length === 0) return;
+
     const pool = shuffle(items);
-    const result = [];
+    const chosen = [];
     for (let idx = 0; idx < TOTAL_ART_CARDS; idx += 1) {
       const item = pool[idx % pool.length];
-      result.push({
-        id: `${idx}-${item.collection || 'art'}`,
+      chosen.push({
+        id: `${idx}-${item.url}`,
         url: item.url,
+        collection: item.collection || 'drawing',
+        highPriority: !isMultiFrame(item.collection) && idx < 8,
         loaded: false,
         failed: false,
         isSpritesheet: false,
         frameCount: 1,
         offset: idx,
+        retries: 0,
       });
     }
-    return result;
+
+    // Extra items beyond the 14 visible slots act as instant error fallbacks
+    fallbackQueue = pool.slice(TOTAL_ART_CARDS);
+    tiles = chosen;
   }
 
   function handleLoad(index, event) {
@@ -70,16 +107,60 @@
 
   function handleError(index) {
     if (destroyed) return;
+    const current = tiles[index];
+    if (!current) return;
+
+    // Try swapping in an unused fallback item so the grid stays completely filled
+    if (fallbackQueue.length > 0 && current.retries < 3) {
+      const replacement = fallbackQueue.shift();
+      tiles = tiles.map((tile, i) =>
+        i === index
+          ? {
+              ...tile,
+              id: `${index}-${replacement.url}-${tile.retries + 1}`,
+              url: replacement.url,
+              collection: replacement.collection || 'drawing',
+              loaded: false,
+              failed: false,
+              isSpritesheet: false,
+              frameCount: 1,
+              retries: tile.retries + 1,
+            }
+          : tile,
+      );
+      return;
+    }
+
+    // Last resort: reuse a tile that already loaded cleanly so no blank hole remains
+    const healthy = tiles.find(
+      (t, i) => i !== index && t.loaded && !t.failed && t.url !== current.url,
+    );
+    if (healthy && current.retries < 3) {
+      tiles = tiles.map((tile, i) =>
+        i === index
+          ? {
+              ...tile,
+              id: `${index}-fallback-${healthy.url}-${tile.retries + 1}`,
+              url: healthy.url,
+              collection: healthy.collection,
+              loaded: false,
+              failed: false,
+              isSpritesheet: false,
+              frameCount: 1,
+              retries: tile.retries + 1,
+            }
+          : tile,
+      );
+      return;
+    }
+
     tiles = tiles.map((tile, i) =>
       i === index ? { ...tile, failed: true } : tile,
     );
   }
 
-  onMount(async () => {
-    animInterval = setInterval(() => {
-      animTick += 1;
-    }, 1000 / STOPMOTION_FPS);
-
+  async function fetchFeaturedArt(retryIdx = 0) {
+    if (destroyed) return;
     controller = new AbortController();
     try {
       const response = await fetch('/api/featured-art', {
@@ -96,15 +177,47 @@
         (item) => item && typeof item.url === 'string' && item.url.length > 0,
       );
 
-      tiles = buildSlots(items);
+      if (items.length > 0) {
+        writeCachedItems(items);
+        // If we haven't rendered anything yet (or cached URLs are stale), apply fresh items
+        const currentUrls = new Set(tiles.map((t) => t.url));
+        const freshUrls = new Set(items.map((item) => item.url));
+        const hasStaleOrEmpty =
+          tiles.length === 0 ||
+          tiles.some((t) => t.failed || !freshUrls.has(t.url)) ||
+          (currentUrls.size < TOTAL_ART_CARDS && freshUrls.size > currentUrls.size);
+        if (hasStaleOrEmpty) {
+          applyItems(items);
+        }
+      } else if (retryIdx < WARMUP_RETRY_DELAYS_MS.length) {
+        // First-ever server warmup: retry briefly until background sync populates disk cache
+        retryTimer = setTimeout(() => {
+          fetchFeaturedArt(retryIdx + 1);
+        }, WARMUP_RETRY_DELAYS_MS[retryIdx]);
+      }
     } catch {
-      // Silently fall back to the dotted CSS background on <main>
+      // Silently fall back to cached tiles or the dotted CSS background on <main>
     }
+  }
+
+  onMount(() => {
+    animInterval = setInterval(() => {
+      animTick += 1;
+    }, 1000 / STOPMOTION_FPS);
+
+    // Paint immediately from previous visit's cached manifest while revalidating in background
+    const cached = readCachedItems();
+    if (cached.length > 0) {
+      applyItems(cached);
+    }
+
+    fetchFeaturedArt(0);
   });
 
   onDestroy(() => {
     destroyed = true;
     clearInterval(animInterval);
+    clearTimeout(retryTimer);
     if (controller) controller.abort();
   });
 </script>
@@ -127,6 +240,7 @@
             alt=""
             aria-hidden="true"
             decoding="async"
+            fetchpriority={tile.highPriority ? 'high' : 'auto'}
             class:spritesheet={tile.isSpritesheet}
             style={tile.isSpritesheet
               ? `--frames: ${tile.frameCount}; --frame: ${(animTick + tile.offset) % tile.frameCount};`

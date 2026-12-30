@@ -9,6 +9,7 @@ import {
   listAllObjects,
   listObjects,
   convertImage,
+  syncFeaturedArt,
   deleteObjectAdmin,
   deleteFile,
   getObject,
@@ -365,6 +366,7 @@ export const ModeratorLiked = {
     }
     const next = [...likedArray, { key, value }];
     ModeratorLiked.set(next);
+    syncFeaturedArt();
     return next;
   },
 
@@ -373,6 +375,7 @@ export const ModeratorLiked = {
     moderatorLikedStore.update((likedItems) =>
       likedItems.filter((element) => element.key !== key),
     );
+    syncFeaturedArt();
   },
 };
 

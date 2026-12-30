@@ -743,6 +743,16 @@ export async function convertImage(path, height, width, format) {
   return user.payload.url;
 }
 
+export async function syncFeaturedArt() {
+  const session = get(Session);
+  if (!session) return;
+  try {
+    await client.rpc(session, 'sync_featured_art', {});
+  } catch (err) {
+    dlog('sync_featured_art failed', err);
+  }
+}
+
 export function setLoader(state) {
   // dlog('setLoader to ... ', state);
   if (state) {
