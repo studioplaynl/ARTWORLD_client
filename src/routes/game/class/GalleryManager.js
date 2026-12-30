@@ -264,21 +264,19 @@ export default class GalleryManager {
 
 
       // Add app icon on the left side
-      const appIcon = this.scene.add
-        .image(artMargin * 2, textY, 'appIcon')
-        .setOrigin(0.5)
-        .setTint(0xf2f2f2);
-      appIcon.displayWidth = toolBarHeight * 0.2;
-      appIcon.displayHeight = toolBarHeight * 0.2;
-
-      // Set the correct icon texture based on gallery type
-      if (this.type === 'drawing') {
-        appIcon.setTexture('drawing-icon');
-      } else if (this.type === 'stopmotion') {
-        appIcon.setTexture('animation-icon'); 
+      const appIconMap = {
+        drawing: 'drawing-icon',
+        stopmotion: 'animation-icon',
+      };
+      const appIconKey = appIconMap[this.type];
+      if (appIconKey) {
+        const appIcon = this.scene.add
+          .image(artMargin * 2, parentContainerHeight - toolBarHeight / 2, appIconKey)
+          .setOrigin(0.5);
+        appIcon.displayWidth = toolBarHeight * 0.8;
+        appIcon.displayHeight = toolBarHeight * 0.8;
+        this.parentContainer.add(appIcon);
       }
-
-      this.parentContainer.add(appIcon);
 
       updatePageInfo();
 

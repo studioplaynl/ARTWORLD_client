@@ -352,21 +352,27 @@
   {#if parentScenes.length > 0}
     {#each parentScenes as scene}
       {#if scene}
-        <button class="pill-button" on:click={() => goToScene(scene)}>
+        <button
+          class="pill-button"
+          class:icon-only={Boolean(findScenePortalImage(scene))}
+          title={findSceneDisplayName(scene) || scene}
+          on:click={() => goToScene(scene)}
+        >
           {#if findScenePortalImage(scene)}
             <div class="avatar-wrapper">
               <div class="avatar-container">
                 <img
                   class="pill-button-icon"
                   src={findScenePortalImage(scene)}
-                  alt="Scene Portal"
+                  alt={findSceneDisplayName(scene) || scene}
                 />
               </div>
             </div>
+          {:else}
+            <span class="pill-button-text">
+              {findSceneDisplayName(scene) || scene}
+            </span>
           {/if}
-          <span class="pill-button-text">
-            {findSceneDisplayName(scene) || scene}
-          </span>
         </button>
       {/if}
     {/each}
@@ -578,6 +584,7 @@
   }
 
   .pill-button {
+    width: auto;
     cursor: pointer;
     appearance: none;
     -webkit-appearance: none;
@@ -611,7 +618,7 @@
     max-height: 100%;
     width: auto;
     height: auto;
-    object-fit: cover;
+    object-fit: contain;
   }
 
   .pill-button-icon.avatar {
@@ -785,20 +792,20 @@
     box-shadow: none;
   }
 
-  /* Add new style for icon-only pills */
-  .pill-button:first-child:not(:only-child) {
-    padding: 0;  /* Remove padding */
-    width: 40px; /* Make it perfectly round */
+  /* Icon-only circular pills for parent scenes */
+  .pill-button.icon-only {
+    padding: 0;
+    width: 40px;
     height: 40px;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
   }
 
-  .pill-button:first-child:not(:only-child) .avatar-wrapper {
-    margin: 0;  /* Remove margin */
-    width: 28px;
-    height: 28px;
+  .pill-button.icon-only .avatar-wrapper {
+    margin: 0;
+    width: 24px;
+    height: 24px;
   }
 
   .topbar.no-pills::before {
