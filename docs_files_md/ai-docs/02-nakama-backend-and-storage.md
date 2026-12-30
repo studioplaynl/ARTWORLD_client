@@ -28,10 +28,11 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
 | `restoreSession` | `client.sessionRefresh(session)` | `()` | `Promise<void>` | `Session.set(newSession)`; calls `logout()` on failure. |
 | `sessionCheck` | RPC `SessionCheck` | `()` | `Promise<void>` | Heartbeat/auth check with `{}` payload. |
 | `getAccount` | `client.getAccount` / `client.getUsers` | `(id?)` | `Promise<User>` | Parses `user.metadata` → `user.meta`, converts `avatar_url` → `user.url` (`150×1800` png). Without `id`, calls `Profile.set(user)`. |
-| `getFullAccount` | RPC `get_full_account` | `(id?)` | `Promise<payload>` | Admin/self full account details (`{ id }` if provided). |
+| `getUsersDisplayNames` | `client.getUsers` | `(userIds)` | `Promise<Map<string, string>>` | Batch-fetches `display_name` for unique user IDs (used by `Moderate.svelte` when sorting/rendering user columns). |
+| `getFullAccount` | `get_full_account` | `(id?)` | `Promise<payload>` | Admin/self full account details (`{ id }` if provided). |
 | `setFullAccount` | RPC `set_full_account` | `(id, username, display_name, email, metadata)` | `Promise<payload>` | `Success.set(true)`. |
 | `createAccountAdmin` | RPC `create_account_admin` | `(payload)` | `Promise<payload>` | `Success.set(true)`. |
-| `resetPasswordAdmin` | RPC `reset_password_admin` | `(id, email, password)` | `Promise<void>` | `Error.set` if `response.status === 'failed'`; always `Success.set(true)`. |
+| `resetPasswordAdmin` | RPC `reset_password_admin` | `(id, email, password)` | `Promise<payload>` | Checks `response?.payload?.status !== 'succes'` → sets `Error` (never sets `Success` on failure). |
 | `setAvatar` | `client.updateAccount` + `convertImage` | `(avatar_url)` | `Promise<previewUrl>` | Triggers `getAccount()` (unawaited), `Success.set(true)`, `setLoader(false)`. |
 | `setDisplayName` | `client.updateAccount` | `(display_name)` | `Promise<void>` | Triggers `getAccount()` (unawaited), `Success.set(true)`, `setLoader(false)`. |
 | `getAvatar` | `getFile(avatar_url)` | `(avatar_url)` | `Promise<url>` | Comment notes it only works reliably via `getAccount()`. |
@@ -39,15 +40,15 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
 | `uploadImage` | `upload_file` + `PUT` + `updateObject` | `(name, type, img, status, version, displayName)` | `Promise<location>` | Stores `{ url, version, displayname: displayName }` in collection `type`. |
 | `uploadHouse` | `getObject` + `upload_file` + `PUT` + `updateObject` | `(data)` | `Promise<location>` | Increments `version` (and `LastVersion`) on collection `'home'`, key `Profile.meta.Azc \|\| 'GreenSquare'`, public. |
 | `setHome` | `getObject` + `updateObject` | `(Home_url)` | `Promise<url>` | Updates `value.url` on collection `'home'`, key `meta.Azc \|\| meta.azc \|\| 'GreenSquare'`, public. |
-| `getUploadURL` | RPC `upload_file` | `(type, name, filetype, version)` | `Promise<[putUrl, location]>` | Filename format: `${version}_${name}.${filetype}`. |
+| `getUploadURL` | RPC `upload_file` | `(type, name, filetype, version = 0, targetUserId = null)` | `Promise<[putUrl, location]>` | Filename format: `${version ?? 0}_${name}.${filetype}`; passes optional `targetUserId` in payload for admin uploads. |
 | `getFile` | RPC `download_file` | `(file_url)` | `Promise<url \| undefined>` | Returns presigned download URL (returns `undefined` on catch). |
 | `deleteFile` | RPC `delete_file` | `(type, file, user)` | `Promise<void>` | Payload `{ type, name: file, user }`; `Success.set(true)`. |
-| `convertImage` | RPC `convert_image` | `(path, height?, width?, format?)` | `Promise<url>` | Defaults: `height = 80`, `width = height`, `format = 'png'`. Sets `Error` if `!payload.url`. |
-| `updateObject` | `client.writeStorageObjects` | `(type, name, value, pub)` | `Promise<object>` | `Success.set(null)` then `Success.set(true)`. *(Unawaited write & `pub` boolean coercion—see Gotchas.)* |
-| `updateTitle` | `getObject` + `updateObject` | `(collection, key, name, userID?)` | `Promise<void>` | Mutates `value.displayname = name` and calls `updateObject`. |
+| `convertImage` | RPC `convert_image` | `(path, height?, width?, format?)` | `Promise<url>` | Defaults: `height = 80`, `width = height`, `format = 'png'`. Returns `''` if `!path`; sets `Error` if `!payload.url`. |
+| `updateObject` | `client.writeStorageObjects` | `(type, name, value, pub)` | `Promise<object>` | Awaits write; uses `isPublicPermission(pub)` (`pub === true \|\| pub === PERMISSION_READ_PUBLIC`) and sets `Success.set(true)`. |
+| `updateTitle` | `getObject` / `listAllObjects` + `updateObject` / `updateObjectAdmin` | `(collection, key, name, userID?, existingObject?)` | `Promise<payload \| object>` | Uses `existingObject` if supplied (else `getObject`, falling back to `listAllObjects` for other users), strips `previewUrl`, preserves `permission_read`, and routes cross-user edits (`uid !== session.user_id`) through `updateObjectAdmin`. |
 | `getObject` | `client.readStorageObjects` | `(collection, key, userID?)` | `Promise<StorageObject \| undefined>` | Defaults `user_id` to `session.user_id`; returns `objects.objects[0]`. |
 | `listObjects` | `client.listStorageObjects` | `(type, userID, lim?, curs?)` | `Promise<StorageObjectList>` | Defaults `limit = 100`, `cursor = null`. |
-| `listAllObjects` | RPC `list_all_storage_object` | `(type, id, limit?, cursor?)` | `Promise<StorageObject[]>` | Cross-user or full-collection listing; returns `objects.payload`. |
+| `listAllObjects` | RPC `list_all_storage_object` | `(type, id, limit?, cursor?, orderBy?, orderDir?)` | `Promise<StorageObject[]>` | Cross-user or full-collection listing with optional `orderBy`/`orderDir`; returns `objects.payload`. |
 | `deleteObject` | `client.deleteStorageObjects` | `(collection, key)` | `Promise<true>` | Deletes caller's own object; `Success.set(true)`. |
 | `updateObjectAdmin` | RPC `create_object_admin` | `(id, type, name, value, pub)` | `Promise<payload>` | Checks `payload.status === 'succes'` → `Success.set(true)` else `Error.set`. |
 | `deleteObjectAdmin` | RPC `delete_object_admin` | `(id, type, name)` | `Promise<payload>` | Throws `payload.status` if `!== 'succes'`, else `Success.set(true)`. |
@@ -77,8 +78,8 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
    - **In-game avatar spritesheets** (`getAccount`): `height = AVATAR_SPRITESHEET_LOAD_SIZE` (`150`), `width = 150 * 12` (`1800`), `'png'`.
    - **Home thumbnails** (`myHome.get`/`create`): `80 × 80`.
 5. **Preview URL Caching (`storage.js`)**:
-   - `updatePreviewUrls(items)` in `createArtworksStore`, `homeGalleryStore`, `ArtworksStore`, and `AvatarsStore` compares each server item against `get(store)` by `key` and `update_time`.
-   - Calls `convertImage` only when `!item.value.previewUrl || existing.update_time !== item.update_time`, caching the result on `item.value.previewUrl` and setting `item.url = item.value.url.split('.')[0]`.
+   - `updatePreviewUrls(items)` in `createArtworksStore`, `homeGalleryStore`, `ArtworksStore`, and `AvatarsStore` reuses `previewUrl` **only from the in-memory store cache** when `key` and `update_time` match (never trusting a stale `previewUrl` that may have leaked into raw Nakama DB records).
+   - Otherwise calls `convertImage`, caches the result on `item.value.previewUrl`, and sets `item.url = item.value.url.split('.')[0]`. `saveArtworkObject()` and `restoreFromTrash()`/`updatePublicRead()` explicitly strip `previewUrl` before writing back to Nakama.
    - Also converts `item.permission_read` to boolean (`=== PERMISSION_READ_PUBLIC`) in `createArtworksStore`, `homeGalleryStore`, and `ArtworksStore` (left numeric in `AvatarsStore`).
 
 ## Storage Collections & Data Schemas
@@ -111,7 +112,8 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
 ### `src/storage.js`
 - **UI State**: `activeDeleteButtonId`, `miniMapDimensions` (`{ x: 0, y: 0 }`), `miniMapPosition` (`1`), `isFullscreen` (`false`).
 - **Artwork Store Factories**:
-  - `createArtworksStore(type)`: Per-type writable store with `loadArtworks(id?, limit?)` (sorts newest `update_time` first, updates preview URLs), `fetchObjects`, `getArtwork`, `restoreFromTrash`, `updatePublicRead`, `updatePreviewUrls`, `delete` (admin/mod → `deleteObjectAdmin`, user → `deleteFile`).
+  - `fetchStorageObjects(type, id, limit)`: Shared helper calling `listAllObjects(type, id)` when `limit === undefined` and `listObjects(type, id, limit)` when `limit` is provided; `saveArtworkObject(row, cleanValue, isPublic)` routes cross-user writes to `updateObjectAdmin` and self writes to `updateObject`.
+  - `createArtworksStore(type)`: Per-type writable store with `loadArtworks(id?, limit?)` (sorts newest `update_time` first, updates preview URLs), `fetchObjects`, `getArtwork(key)`, `restoreFromTrash`, `updatePublicRead` (both strip `previewUrl` before persisting), `updatePreviewUrls`, `delete` (admin/mod or cross-user → `deleteObjectAdmin`, self → `deleteFile`).
   - `useArtworksStore(type)`: Singleton cache (`stores[type]`) returning a `createArtworksStore(type)` instance.
   - `useFilteredArtworksStore(type)`: Returns `{ type, store, filteredArt, deletedArt, visibleArt, filteredAndVisibleArt }` as derived stores over `useArtworksStore(type)`.
   - `homeGalleryStore(type, isSelfHome = false)`: Paginated gallery wrapper (default page size `3`) exposing `homeGalleryVisibleArt`, `homeGalleryPaginatedArt`, `homeGalleryPageSize`, `homeGalleryCurrentPage`, `homeGalleryTotalPages`, and pagination helpers. When `isSelfHome = true`, wraps `useFilteredArtworksStore(type).filteredAndVisibleArt`; when `false`, owns an isolated `writable([])`.
@@ -122,10 +124,11 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
   - `updateStoreSilently(key, newValue)` mutates the element's `value` in place and calls `organize(..., false)` (no Svelte reactivity—used during drag/scale in Phaser); `updateStoreReactively` calls `organize(..., true)`.
   - Helpers: `create`, `getFromServer(userId)`, `delete(key)`, `find(key)`, `getUnique(col)`, `getDuplicates(col)`, `getUniqueByKey`, `getDuplicatesByKey`, `getGroupByKey`, `getAllFlat`, `showContent`.
 - **Legacy / Domain Singleton Stores**:
-  - `ArtworksStore`: Aggregates all 7 types (`drawing`, `video`, `audio`, `stopmotion`, `picture`, `animalchallenge`, `flowerchallenge`) into one flat array.
+  - `ArtworksStore`: Aggregates all 7 types (`drawing`, `video`, `audio`, `stopmotion`, `picture`, `animalchallenge`, `flowerchallenge`) in parallel (`Promise.all` + monotonic `latestArtworksLoadId` race guard) into one flat array; uses `get(artworksStore)` in `getArtwork`, strips `previewUrl` in `restoreFromTrash`/`updatePublicRead`, and supports cross-user `saveArtworkObject`/`deleteObjectAdmin`.
   - `AvatarsStore`: Manages `'avatar'` collection (`list`, `getCurrent`, `loadAvatars`, `updatePreviewUrls`, `delete`).
   - `myHome` (`myHomeStore`): Current user's `'home'` object (`create`, `get`).
-  - `Liked`, `ModeratorLiked`, `Achievements`, `Addressbook`: Thin wrappers around Nakama collections (`create`, `get`, `find`, `delete`).
+  - `Liked`, `Achievements`, `Addressbook`: Thin wrappers around Nakama collections (`Liked.get` awaits `listAllObjects`).
+  - `ModeratorLiked`: Reads/writes collection `'liked'` for `MODERATOR_LIKED_ID`; exposes `subscribe` (bound to `moderatorLikedStore.subscribe`), `set`, `update`, `get(forceRefresh = false)`, `find`, `create` (`updateObjectAdmin`), and `delete` (`deleteObjectAdmin`).
 
 ### `src/stores/`
 - **`src/stores/installPrompt.js`**: Captures `window` `beforeinstallprompt` event into `installPromptStore`, tracks `canInstall` and `installMethod` (`'default' | 'browser_menu' | 'not_available'`), and exports `checkInstallability()`, `installApp()`, `cleanup()`.
@@ -133,19 +136,10 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
 
 ## Known Bugs & Gotchas for Agents
 
-1. **`ModeratorLiked.subscribe` subscribes to `likedStore`** (`src/storage.js:295`): `subscribe: likedStore.subscribe` instead of `moderatorLikedStore.subscribe`. Reactive `$ModeratorLiked` subscriptions read the user's own `Liked` array, while `ModeratorLiked.get()`/`find()`/`set()` operate on `moderatorLikedStore`.
-2. **`'succes'` typo in admin RPC status checks** (`src/helpers/nakamaHelpers.js:645, 661`): `updateObjectAdmin` and `deleteObjectAdmin` check `payload.status === 'succes'` (missing trailing `s`) to match the server RPC response—do not "fix" the spelling without changing the Nakama server.
-3. **`checkLoginExpired()` comparison is inverted** (`src/helpers/nakamaHelpers.js:88`): `parseInt(\`${session.expires_at}000\`, 10) > Date.now()` returns `true` when the token is still valid (in the future), not when expired.
-4. **`getArtwork(key)` crashes in `createArtworksStore` and `ArtworksStore`** (`src/storage.js:518, 860`): Calls `store.find(...)` / `artworksStore.find(...)` directly on the Svelte writable instead of `get(store).find(...)`. Only `homeGalleryStore.getArtwork` (`src/storage.js:725`) uses `get(store).find(...)`.
-5. **`updateObject` unawaited write, ignored 5th `userID` arg, and `pub` coercion bug** (`src/helpers/nakamaHelpers.js:242-263`):
-   - `client.writeStorageObjects(...)` is not `await`ed, so `Success.set(true)` fires immediately and errors are uncaught.
-   - Signature is `(type, name, value, pub)`—callers passing a 5th `userID` (`updateTitle`, `restoreFromTrash`, `updatePublicRead`) silently write to the caller's own account instead of `userID` (use `updateObjectAdmin` for other users).
-   - `pub ? PERMISSION_READ_PUBLIC : PERMISSION_READ_PRIVATE` treats numeric `PERMISSION_READ_PRIVATE` (`1`) as truthy, flipping private objects to public (`2`). `updateTitle` (forwarding `Object.permission_read`) and `uploadImage` (`status || status === PERMISSION_READ_PUBLIC`) both trigger this.
-6. **Inverted `limit` branch in `fetchObjects` / `ArtworksStore` / `AvatarsStore`** (`src/storage.js:508, 713, 832, 996`): When `limit !== undefined`, it calls `listAllObjects(type, id)` (ignoring `limit`); when `limit === undefined`, it calls `listObjects(type, id, limit)` (capped at 100).
-7. **`restoreFromTrash` skips index `0`** (`src/storage.js:531, 929`): Uses `if (artworkIndex)` instead of `if (artworkIndex > -1)`, so restoring the most recent artwork does not update the local store.
-8. **`Liked.get()` and `Addressbook.get()` return `null` on cold cache** (`src/storage.js:126, 337`): Neither `await`s nor returns the `listAllObjects(...).then(...)` promise, so callers receive `null` while the store populates asynchronously.
-9. **`myHome.get()` never hits its local cache** (`src/storage.js:1114`): Checks `localHome.length > 0` on an object (`{ url: '' }`), which is always falsy.
-10. **`Profile.meta.Azc` vs `meta.azc` inconsistency**: `setHome` and `myHome.get` check both `meta.Azc` and legacy lowercase `meta.azc` (fallback `'GreenSquare'`), whereas `uploadHouse` (`nakamaHelpers.js:186`) and `myHome.create` (`storage.js:1095`) only read `meta.Azc`.
-11. **`HomeElements.find(key)` only searches `drawing` and `stopmotion`** (`src/storage.js:259`): Ignores other collections (`animalchallenge`, `flowerchallenge`) even though `organize()` stores them.
-12. **`Addressbook.delete(key)` mixes `value.user_id` and `key`** (`src/storage.js:362`): Checks existence via `element.value.user_id === key`, then filters by `element.key !== key`.
-13. **`resetPasswordAdmin` checks wrong field** (`src/helpers/nakamaHelpers.js:746`): Checks `response.status === 'failed'` instead of `response.payload.status` and unconditionally sets `Success.set(true)` immediately after.
+1. **`'succes'` typo in admin RPC status checks** (`src/helpers/nakamaHelpers.js`): `updateObjectAdmin`, `deleteObjectAdmin`, and `resetPasswordAdmin` check `payload.status === 'succes'` (missing trailing `s`) to match the server RPC response—do not "fix" the spelling without changing the Nakama server.
+2. **`checkLoginExpired()` comparison is inverted** (`src/helpers/nakamaHelpers.js`): `parseInt(\`${session.expires_at}000\`, 10) > Date.now()` returns `true` when the token is still valid (in the future), not when expired.
+3. **`Addressbook.get()` returns `null` on cold cache** (`src/storage.js`): Does not `await` or return the `listAllObjects(...).then(...)` promise, so callers receive `null` while the store populates asynchronously.
+4. **`myHome.get()` never hits its local cache** (`src/storage.js`): Checks `localHome.length > 0` on an object (`{ url: '' }`), which is always falsy.
+5. **`Profile.meta.Azc` vs `meta.azc` inconsistency**: `setHome` and `myHome.get` check both `meta.Azc` and legacy lowercase `meta.azc` (fallback `'GreenSquare'`), whereas `uploadHouse` (`nakamaHelpers.js`) and `myHome.create` (`storage.js`) only read `meta.Azc`.
+6. **`HomeElements.find(key)` only searches `drawing` and `stopmotion`** (`src/storage.js`): Ignores other collections (`animalchallenge`, `flowerchallenge`) even though `organize()` stores them.
+7. **`Addressbook.delete(key)` mixes `value.user_id` and `key`** (`src/storage.js`): Checks existence via `element.value.user_id === key`, then filters by `element.key !== key`.

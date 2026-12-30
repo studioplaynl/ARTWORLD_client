@@ -17,10 +17,10 @@ World scenes (e.g., `src/routes/game/scenes/Artworld.js`) create a placeholder p
 `Player` (`src/routes/game/class/Player.js`, singleton) replaces the placeholder with the user's server spritesheet:
 1. **`Player.loadPlayerAvatar(scene, placePlayerX, placePlayerY, userprofile)`**:
    - Sets `ManageSession.currentScene = scene` and defaults `userprofile` to `ManageSession.userProfile`.
-   - If `userprofile.id == null` or `userprofile.url === ''`, falls back via `Player.reloadDefaultAvatar()` (`scene.playerAvatarKey = 'avatar1'`).
+   - If `!userprofile.url`, keeps the default `'avatar1'` placeholder (and subscribes to `Profile` once).
    - Builds cache key `scene.playerAvatarKey = "${userprofile.id}_${userprofile.update_time}"`.
    - Resolves starting position in Artworld coords from `(placePlayerX, placePlayerY)` or `get(PlayerPos)`, clamps out-of-bounds values (`|coord| > worldSize / 2`) to random `[-150, 150)`, converts to Phaser 2D coords, positions `scene.player`, and broadcasts `ManageSession.sendMoveMessage(scene, scene.player.x, scene.player.y)`.
-   - If `!scene.textures.exists(scene.playerAvatarKey)`: loads `userprofile.url` as a spritesheet using `AVATAR_SPRITESHEET_LOAD_SIZE` (`150×150`, `src/constants.js`), subscribes to `Profile` once (`this.subscribedToProfile !== true`), and calls `Player.attachAvatarToPlayer()` on `filecomplete-spritesheet-<key>`. Otherwise attaches immediately from Phaser's global `TextureManager`.
+   - If `!scene.textures.exists(scene.playerAvatarKey)`: calls `Player.loadAvatarSpritesheet(scene, key, url, onComplete)` (which loads via `HTMLImageElement` with `crossOrigin = 'anonymous'`, normalizes unresized spritesheets onto an offscreen canvas of `frameCount * targetSize` × `targetSize` using `AVATAR_SPRITESHEET_LOAD_SIZE = 150` to avoid mobile WebGL `MAX_TEXTURE_SIZE` limits, and registers via `scene.textures.addSpriteSheet`), subscribes to `Profile` once (`this.subscribedToProfile !== true`), and attaches the avatar on complete. Otherwise attaches immediately from Phaser's global `TextureManager`.
 2. **`Player.attachAvatarToPlayer(scene)`**:
    - Derives frame count from texture base dimensions: `avatarFrames = Math.round(avatarWidth / avatarHeight)`.
    - Creates animations (if absent):

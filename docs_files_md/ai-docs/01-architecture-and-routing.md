@@ -7,11 +7,11 @@
 3. **`src/App.svelte` (`onMount`)**:
    - Hides `#loader` (`.classList.add('hide')`).
    - Calls `restoreSession()` (`src/helpers/nakamaHelpers.js`), then `checkLoginExpired()`. If expired: calls `logout()` and sets `Error`. Otherwise sets `mounted = true`.
-   - Reactive gate: `isLoggedIn = $Session !== null && $Profile && $Profile?.username`.
+   - Reactive gate: `isLoggedIn = Boolean($Session !== null && $Profile?.username)`.
    - When `!isLoggedIn`: resets `PlayerLocation.set({ scene: null })` and `push('/login')`.
-   - When `isLoggedIn && typeof game === 'undefined' && mounted`: runs `sessionCheck()` and `startGame()` (awaits `tick()` so `<div id="phaserId">` exists, then `game = new Phaser.Game(gameConfig)`).
+   - When `isLoggedIn && typeof game === 'undefined' && mounted`: runs `sessionCheck()` and `startGame()` (awaits `tick()` so `<div id="phaserId">` exists, sets `game = new Phaser.Game(gameConfig)` and `ManageSession.game = game`).
 4. **`PreloadScene`** (`src/routes/game/scenes/PreloadScene.js`, first entry in `gameConfig.js` `SCENES`):
-   - Preloads shared UI icons, SVGs, spritesheet `'avatar1'`, and generates procedural textures (`greyCircle_64`, `purpleCircle_128`, `greySquare_256`, `purpleSquare_256`, `enterButtonHitArea`, `whiteSquare_256`).
+   - Preloads shared UI icons, SVGs (`this.load.svg` including `drawing-icon` and `animation-icon` at `scale: 2`), spritesheet `'avatar1'`, and generates procedural textures (`greyCircle_64`, `purpleCircle_128`, `greySquare_256`, `purpleSquare_256`, `enterButtonHitArea`, `whiteSquare_256`).
    - `Preloader.Loading(this)` sets `this.scene.loadingDone = true` on completion; `PreloadScene.update()` consumes it and calls `this.scene.launch('GameOnboarding')`.
 5. **`GameOnboarding`** (`src/routes/game/scenes/GameOnboarding.js`):
    - Calls `parseQueryString()` to hydrate `PlayerLocation`, `PlayerPos`, `PlayerZoom` from the URL.
@@ -65,9 +65,9 @@
 ### Two Kinds of Hash Routes
 1. **Admin/Auth/Social routes** (`App.svelte` `routes` passed to `svelte-spa-router` `<Router>`):
    - `/login/:user?/:password?` (public)
-   - `/users`, `/friends`, `/profile/:user?`, `/update/:user?` (`isLoggedIn`)
-   - `/upload/:user?/:name?`, `/moderator` (`isModerator`)
-   - `/admin`, `/register`, `/printSheet`, `/debug` (`isAdmin`)
+   - `/friends`, `/profile/:user?` (`isLoggedIn`)
+   - `/upload/:user?/:name?`, `/moderator` (`isModerator`, requires `isLoggedIn`)
+   - `/admin`, `/register`, `/printSheet`, `/debug`, `/update/:user?`, `/users` (`isAdmin`, requires `isLoggedIn`)
    - Rendered as Svelte pages on top of the game; not in `APPS`.
 2. **Game & Art App routes** (`constants.js` `APPS`, handled by `UrlHelpers.parseURL()` + `AppLoader.svelte`):
    - Valid `APPS`: `game` (`DEFAULT_APP`), `house`, `avatar`, `drawing`, `stopmotion`, `animalchallenge`, `flowerchallenge`, `mariosound`, `achievement`, `likes`, `liked`, `addressbook`.
@@ -120,9 +120,6 @@ Exact formulas (`src/routes/game/class/CoordinatesTranslator.js`):
 ## Common Patterns & Gotchas
 
 - **Import-time side effects**: Importing `UrlHelpers.js` or `SceneSwitcher.js` immediately registers global store subscriptions (`location`, `querystring`, `PlayerPos`, `PlayerZoom`, `PlayerLocation`). Keep them as singletons; do not re-instantiate `SceneSwitcher`.
-- **Nested `SCENE_INFO` lookup bug in `parseQueryString()`**: `UrlHelpers.js` uses `SCENE_INFO.find(obj => obj.scene === currentLocation.scene)` to clamp `?x=&y=`, which only finds top-level entries (`DefaultUserHome`, `Artworld`). All child worlds in `SCENE_INFO[1].children` fail this lookup and skip setting `PlayerPos` from URL query params—use `getSceneInfo(SCENE_INFO, name)` (already defined in `UrlHelpers.js`) when fixing or looking up any child world.
-- **`parseQueryString()` `NaN` clamp typo**: When `query.y` is `NaN`, `UrlHelpers.js` clamps `pos.y` against `minX`/`maxX` instead of `minY`/`maxY`.
-- **`PlayerHistory.getAt()` mutates store array**: `get(PlayerHistoryStore).reverse()` reverses the underlying array in place; copy before reversing if calling or modifying it.
-- **`SceneSwitcher.startSceneCloseApp()` fallback**: References `ManageSession.game.scene.getScene(...)`, but `ManageSession` does not set `this.game`; resumption depends on `this.pausedScene` or `ManageSession.currentScene` being set.
+- **Nested `SCENE_INFO` lookups**: `UrlHelpers.parseQueryString()` uses recursive `getSceneInfo(SCENE_INFO, currentLocation.scene)` to clamp `?x=&y=` across both top-level and child worlds (with `minY`/`maxY` clamping for `query.y`), `findParentScenes()` checks `result.length > 0`, and `parseURL()` guards empty `parts[1]` and falsy `ManageSession.currentScene`.
 - **Exact event spelling**: Always emit/listen to `'homeElemetDeleted'` (missing `n`) unless updating both `App.svelte` and `ServerCall.js` together.
 - **Preventing history pollution on programmatic teleports**: When updating `PlayerLocation` and `PlayerPos` together and you want a single `replace` instead of a new browser history entry, set `PlayerUpdate.set({ forceHistoryReplace: false })` before updating the stores.

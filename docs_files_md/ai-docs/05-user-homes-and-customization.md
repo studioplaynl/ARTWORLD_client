@@ -13,7 +13,7 @@ A player's home has two distinct representations: an **exterior portal** placed 
   1. `ServerCall.getHomesFiltered(this.scene.key, this)` calls `getAllHouses(filter, null)` (`src/helpers/nakamaHelpers.js`) and stores the result on `scene.homes`.
   2. `ServerCall.generateHomes(scene)` iterates `scene.homes`, builds a cache-busted Phaser texture key `` `homeKey_${element.user_id}_${element.update_time}` ``, and calls `ServerCall.getHomeImages(url, element, index, homeImageKey, scene)`.
   3. `getHomeImages()` converts the image via `convertImage(url, '128', '128', 'png')` (or reuses an existing texture) and registers a load-error fallback entry (`loadFunction: 'getHomeImage'`, fallback `./assets/ball_grey.png`).
-  4. `ServerCall.createHome(element, index, homeImageKey, scene)` spawns a `GenerateLocation` container (`src/routes/game/class/GenerateLocation.js`) at `CoordinatesTranslator.artworldToPhaser2D(posX, posY)` with `size: 140`, `depth: 30`, `locationDestination: 'DefaultUserHome'`, `userHome: element.user_id`, and `numberOfArtworks = element.artworks.drawing + element.artworks.stopmotion`.
+  4. `ServerCall.createHome(element, index, homeImageKey, scene)` spawns a `GenerateLocation` container (`src/routes/game/class/GenerateLocation.js`) at `CoordinatesTranslator.artworldToPhaser2D(safePosX, safePosY)` (guarding `posX`/`posY` with `Number.isFinite` fallback to `0`) with `size: 140`, `depth: 30`, `locationDestination: 'DefaultUserHome'`, `userHome: element.user_id`, and `numberOfArtworks = element.artworks.drawing + element.artworks.stopmotion`.
   5. If `numberOfArtworks < 1` or `ManageSession.gameEditMode` is true, `numberArt` and `numberBubble` are hidden and `setData('enteringPossible', 'false')` disables entering.
 - **Live exterior image updates**:
   - When `element.user_id === ManageSession.userProfile.id`, `ServerCall.createHome()` stores the container in `ManageSession.playerHomeContainer` and subscribes to `myHomeStore` (`src/storage.js`).
@@ -45,13 +45,13 @@ A player's home has two distinct representations: an **exterior portal** placed 
 
 `GalleryManager.initializeGalleries()` dynamically imports `../../../storage` and binds to:
 - Owner (`selfHome === true`): `My_${type}_GalleryStore` → `homeGalleryStore(type, true)`, backed by `useFilteredArtworksStore(type).filteredAndVisibleArt` (active, non-trashed, public artworks, synced with the player's own artwork store).
-- Visitor (`selfHome === false`): `Other_${type}_GalleryStore` → `homeGalleryStore(type, false)`, backed by a standalone `writable([])` populated via `listObjects(type, userId, limit)` (or `listAllObjects` when `limit !== undefined`) with preview URL conversion.
+- Visitor (`selfHome === false`): `Other_${type}_GalleryStore` → `homeGalleryStore(type, false)`, backed by a standalone `writable([])` populated via `listObjects(type, userId, limit)` when `limit` is provided (or `listAllObjects` when `limit === undefined`) with preview URL conversion.
 
 Each gallery store exposes derived stores `homeGalleryVisibleArt`, `homeGalleryPaginatedArt`, `homeGalleryTotalPages`, and helpers `setHomeGalleryPageSize`, `setHomeGalleryCurrentPage`, `nextHomeGalleryPage`, `prevHomeGalleryPage`. (`My/Other_bloem_GalleryStore` and `My/Other_dier_GalleryStore` are also exported in `storage.js` but not instantiated in `DefaultUserHome`.)
 
 ### Rendering, Positioning & Pagination
 
-1. **Phaser containers**: Constructor creates `this.homeGroup` and attaches it as `scene['homeGroup_' + type]`. `loadAndPlaceGallery()` builds `this.parentContainer` named `ParentContainer_${type}` with a grey frame, bottom toolbar (`appIcon`, `currentPage / totalPages` text, `backButton`, `nextButton`), and hides the gallery completely if `serverList.array.length === 0`.
+1. **Phaser containers**: Constructor creates `this.homeGroup` and attaches it as `scene['homeGroup_' + type]`. `loadAndPlaceGallery()` builds `this.parentContainer` named `ParentContainer_${type}` with a grey frame, bottom toolbar (`appIcon` created directly with `'drawing-icon'` or `'animation-icon'` preloaded via `this.load.svg(..., { scale: 2 })` in `PreloadScene.js` and sized to `toolBarHeight * 0.8` without tint, `currentPage / totalPages` text, `backButton`, `nextButton`), and hides the gallery completely if `serverList.array.length === 0`.
 2. **Saved gallery position**: Stored as a `homeElement` whose `value.collection === 'gallery_' + type`.
    - If missing and `selfHome === true`, `GalleryManager` auto-creates `gallery_${type}_1` via `HomeElements.create()` at `{ posX: 100, posY: 100 }` (drawing) or `{ posX: 100, posY: 1200 }` (stopmotion).
    - If missing for a visitor, falls back to `x = artMargin / 2`, `y = ART_DISPLAY_SIZE` (drawing) or `ART_DISPLAY_SIZE * 2.7` (stopmotion).

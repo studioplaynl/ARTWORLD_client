@@ -136,7 +136,7 @@ Both challenge scenes are children of `Artworld` in `SCENE_INFO` (`src/constants
 ### In-Game Phaser Controls (`src/routes/game/class/ArtworkOptions.js`)
 
 Used by `ServerCall.createDrawing_Container()` and `ServerCall.createStopmotion_Container()` in `DefaultUserHome` (adds buttons directly inside each artwork's Phaser container, not a popup menu):
-- `placeHeartButton(scene, x, y, keyImgUrl, mediaObject, artContainer)`: initializes texture (`heart` vs `heart_empty`) from `ManageSession.likedStore`; clicking toggles via `Liked.create(key, parsedMediaOject)` or `Liked.delete(key)`.
+- `placeHeartButton(scene, x, y, keyImgUrl, mediaObject, artContainer)`: initializes texture (`heart` vs `heart_empty`) from `ManageSession.likedStore`; clicking toggles via `Liked.create(key, parsedMediaOject)` (persisting `previewUrl`, fixed from earlier `previewURl` typo) or `Liked.delete(key)`.
 - `placePlayPauseButton(...)`: added to stop-motion containers; toggles the `stopmotion` sprite between `playAnim` and `stopAnim` (`alpha` `0.5` when paused).
 
 ### Svelte Artwork Management & Sharing Components (`src/routes/components/`)
@@ -148,8 +148,8 @@ Used by `ServerCall.createDrawing_Container()` and `ServerCall.createStopmotion_
 | `PostSend.svelte` | `ProfilePage.svelte` | Older `svelte-select` friend-picker variant of `SendArtMail` calling the same `sendMailToUser()`. |
 | `VisibilityToggle.svelte` | `ArtListView.svelte`, `ProfilePage.svelte` | Toggles `permission_read` via `store.updatePublicRead(row, row.permission_read)` for active artworks, or restores trashed items via `store.restoreFromTrash(row, OBJECT_STATE_REGULAR)`. |
 | `DeleteButton.svelte` | `ArtListView.svelte`, `ProfilePage.svelte`, `Moderate.svelte` | Two-stage delete: active items move to trash (`moveToTrash(row)` on `/moderator`, `store.restoreFromTrash(row, OBJECT_STATE_IN_TRASH)` elsewhere); trashed items open `ModalDialog` for permanent deletion (`removeFromTrash(row)` or `store.delete(row, role)`). |
-| `ToggleLikeButton.svelte` | `Liked.svelte` | Unlikes a liked artwork with inline check/cross confirmation; extracts `artKey` via `returnPartsOfArtUrl(row.url)` and calls `Liked.delete(artKey)`. |
-| `DownloadButton.svelte` | `Moderate.svelte` | Direct `<a download>` link to `${window.location.origin}/${row.value.url}`. |
+| `ToggleLikeButton.svelte` | `Liked.svelte` | Reflects live `$Liked` state and toggles/unlikes an artwork (`Liked.create` / `Liked.delete` with inline check/cross confirmation), guarding busy state and `artKey`. |
+| `DownloadButton.svelte` | `Moderate.svelte` | Fetches a presigned download URL via `getFile(row.value.url)` (`download_file` RPC), downloads as a Blob with sanitized filename (falling back to opening in a new tab), and disables button while downloading. |
 | `ImagePicker.svelte` | `ProfilePage.svelte` | Lists user `avatar` or `house` artworks + `STOCK_AVATARS` / `STOCK_HOUSES`; supports selecting (`setAvatar` / `myHome.create`), creating (`/${dataType}`), editing (`/${dataType}?userId=...&key=...`), and deleting (falling back to stock blue asset if active). |
 | `NameEdit.svelte` | `Moderate.svelte` | Inline title editor (`3..24` chars, strips special chars) calling `updateTitle(collection, key, title, user_id)`. |
 | `SaveAnimation.svelte` | `Upload.svelte` | Full-screen `"Saving..."` overlay driven by `export let saving`. |

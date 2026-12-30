@@ -51,17 +51,15 @@
 - `'speler'` — default regular player role.
 
 Reactive flags in `src/App.svelte`:
-- `isLoggedIn = $Session !== null && $Profile && $Profile?.username`
-- `isAdmin = $Profile?.meta?.Role === 'admin'`
-- `isModerator = $Profile?.meta?.Role === 'moderator' || $Profile?.meta?.Role === 'admin'`
+- `isLoggedIn = Boolean($Session !== null && $Profile?.username)`
+- `isAdmin = isLoggedIn && $Profile?.meta?.Role === 'admin'`
+- `isModerator = isLoggedIn && ($Profile?.meta?.Role === 'moderator' || $Profile?.meta?.Role === 'admin')`
 
 ### `svelte-spa-router` Route Table (`src/App.svelte`)
 
 | Route | Component | Guard (`wrap` condition) |
 | :--- | :--- | :--- |
 | `/login/:user?/:password?` | `routes/auth/Login.svelte` | None (unwrapped, public) |
-| `/update/:user?` | `routes/auth/Update.svelte` | `isLoggedIn` |
-| `/users` | `routes/users.svelte` | `isLoggedIn` |
 | `/friends` | `routes/Friends.svelte` | `isLoggedIn` |
 | `/profile/:user?` | `routes/admin/ProfileWrapper.svelte` | `isLoggedIn` |
 | `/upload/:user?/:name?` | `routes/admin/Upload.svelte` | `isModerator` |
@@ -70,14 +68,16 @@ Reactive flags in `src/App.svelte`:
 | `/register` | `routes/auth/Register.svelte` | `isAdmin` |
 | `/printSheet` | `routes/auth/PrintQrCodesSheet.svelte` | `isAdmin` |
 | `/debug` | `routes/admin/DebugPage.svelte` | `isAdmin` |
+| `/update/:user?` | `routes/auth/Update.svelte` | `isAdmin` |
+| `/users` | `routes/users.svelte` | `isAdmin` |
 
 ### `AdminMenu.svelte` (`src/routes/components/AdminMenu.svelte`)
 - Mounted unconditionally in `App.svelte` outside `{#if isLoggedIn}`.
 - **Initializes `svelte-i18n` for the entire app**: imports `nl.json`, `en.json`, `ru.json`, `ar.json`, registers `'NL'`, `'EN'`, `'RU'`, `'AR'` via `addMessages()`, and calls `init({ fallbackLocale: 'NL' })`.
-- **Visibility**: the menu open button renders only when `!!$Profile && 'meta' in $Profile && ($Profile.meta.Role === 'admin' || $Profile.meta.Role === 'moderator')`.
+- **Visibility**: uses reactive `$: role = $Profile?.meta?.Role ?? null`, rendering the toggle button when `role === 'admin' || role === 'moderator'`. Closes automatically on `Escape`, clicks outside `<nav>`, link clicks, and `$location` changes.
 - **Contents when open**:
   - Language selector (`<select bind:value={$locale}>`) iterating `$locales`.
-  - Navigation links: `/#/` (game); for `admin`: `/#/admin`, `/#/moderator`, `/#/debug`, `/#/upload`; for `moderator`: `/#/moderator`, `/#/upload`.
+  - Navigation links: `/#/` (game); for `admin`: `/#/admin`, `/#/moderator`, `/#/debug`, `/#/upload`; for `moderator`: `/#/moderator`, `/#/upload` (`$_('nav.upload')`).
   - Account footer: `/#/profile` (`$Session.username`) + `logout` button when logged in, or `/#/login` button when `$Session == null`.
 
 ---
@@ -119,25 +119,26 @@ Reactive flags in `src/App.svelte`:
 ## Admin, Moderation, Upload & Debug Tools
 
 ### Admin Dashboard (`src/routes/admin/Admin.svelte`)
-- Fetches all users via `ListAllUsers()`, drops index 0 (`list.shift()`), defaults missing `meta.Azc` to `'Unknown'`, and logs legacy malformed profiles (`user.meta.azc || user.meta.role`).
-- Provides client-side filtering by `searchTerm` (case-insensitive username substring), `selectedRole` (`admin`, `speler`, `kunstenaar`, `moderator`), and `selectedLocation` (all `SCENE_INFO` scenes).
+- Fetches all users via `ListAllUsers()`, filters out `SYSTEM_USER_ID` (`00000000-0000-0000-0000-000000000000`), defaults missing `meta.Azc` to `'Unknown'` (including `'Unknown'` in the location filter), guards null `user.name`/`meta`, and logs legacy malformed profiles (`meta.azc || meta.role`).
+- Provides client-side filtering by `searchTerm` (case-insensitive username substring), `selectedRole` (`admin`, `speler`, `kunstenaar`, `moderator`), and `selectedLocation` (all `SCENE_INFO` scenes + `'Unknown'`).
 - Top action links: `/#/register` ("Add new user") and `/#/printSheet` ("Print QR Code Sheet"). Each row links to `/#/update/${user.user_id}`.
 
 ### Moderation (`src/routes/admin/Moderate.svelte`)
-- Browses all users' artworks across 6 collections: `'drawing'` (default), `'stopmotion'`, `'avatar'`, `'house'`, `'animalchallenge'`, `'flowerchallenge'`.
-- **Pagination**: calls `listAllObjects(SelectedApp, undefined, limit, cursor)` (RPC `'list_all_storage_object'`, `limit = 50`), tracking per-page request cursors in `history[]` and resetting cursor/history on tab switch; uses a monotonic `requestId` + `Promise.all` + keyed `{#each}` to prevent race conditions. Generates thumbnails without persisting `previewUrl` back into Nakama DB objects, and supports full-size inspection / stop-motion playback.
-- **Two lists**: splits fetched items into active `art` and `trash` (`item.value.status === 'trash'`, shown under "Prullenmand" for moderators/admins).
+- Browses all users' artworks across 6 collections: `'drawing'` (default), `'stopmotion'`, `'animalchallenge'`, `'flowerchallenge'`, `'avatar'`, `'house'`.
+- **Pagination & Sorting**: calls `listAllObjects(SelectedApp, undefined, limit, requestCursor, sortBy, sortDir)` (RPC `'list_all_storage_object'`, `limit = 50`), supporting sorting by `update_time`, `create_time`, `username`, and `display_name` (natural comparison via `compareNatural()`, plus batch display-name hydration via `getUsersDisplayNames()`). Tracks per-page request cursors in `cursorHistory[]` and resets cursor/history on tab or sort switch; uses a monotonic `activeRequestId` + `Promise.all` + keyed `{#each}` to prevent race conditions.
+- **Previews & Lightbox**: animates multi-frame preview thumbnails (`stopmotion`, `animalchallenge`, `avatar`) at `STOPMOTION_FPS` without persisting `previewUrl` back into Nakama DB objects. Clicking a preview opens a full-size lightbox (`convertImage(512, ...)` with `getFile()` fallback) supporting stop-motion play/pause and frame stepping (`Escape`, `ArrowLeft`, `ArrowRight`).
+- **Two lists & Bulk Actions**: splits fetched items into active `art` and `trash` (`item.value?.status === 'trash'`, shown under "Prullenmand" for moderators/admins), with multi-select checkboxes (`selectedArtIds`, `selectedTrashIds`) and a confirmation `ModalDialog` for bulk trash, restore, or permanent delete.
 - **Row actions** (shared components in `src/routes/components/`):
-  - `NameEdit.svelte`: inline rename (3–24 alphanumeric chars, auto-strips special chars) via `updateTitle(collection, key, title, user_id)` (uses `updateObjectAdmin` for cross-user edits).
-  - `StatusBox.svelte`: toggles `permission_read` (`PERMISSION_READ_PUBLIC` vs private) via `updateObjectAdmin`, or restores trashed items via `moveToArt(row)` (`value.status = ''`).
-  - `DownloadButton.svelte`: fetches a presigned download URL via `getFile(row.value.url)` (`download_file` RPC).
-  - `DeleteButton.svelte`: soft-deletes active items via `moveToTrash(row)` (`value.status = 'trash'` + `updateObjectAdmin`), or opens `ModalDialog` to permanently delete trashed items via `removeFromTrash(row)` -> `deleteObjectAdmin(user_id, collection, key)` (RPC `'delete_object_admin'`).
-- **Moderator likes (`MODERATOR_LIKED_ID`)**: moderator-featured artworks are NOT toggled inside `Moderate.svelte`; instead, a dedicated moderator account's likes are read in-game via `ModeratorLiked` (`src/storage.js`), which calls `listAllObjects('liked', MODERATOR_LIKED_ID)` using the hardcoded UUID in `src/constants.js` (`'5264dc23-a339-40db-bb84-e0849ded4e68'`).
+  - `NameEdit.svelte`: inline rename (3–24 alphanumeric chars, auto-strips special chars, supports Cancel/Escape) via `updateTitle(collection, key, title, user_id, row)` (uses `updateObjectAdmin` for cross-user edits).
+  - `StatusBox.svelte`: toggles `permission_read` (`PERMISSION_READ_PUBLIC` vs private) via `updateObjectAdmin`, or restores trashed items via `moveToArt(row)` (`value.status = ''`, stripping `previewUrl`).
+  - `DownloadButton.svelte`: fetches a presigned download URL via `getFile(row.value.url)` (`download_file` RPC) and triggers a Blob download (with fallback to opening in a new tab).
+  - `DeleteButton.svelte`: soft-deletes active items via `moveToTrash(row)` (`value.status = 'trash'` + `updateObjectAdmin`, stripping `previewUrl`), or opens `ModalDialog` to permanently delete trashed items via `removeFromTrash(row)` -> `deleteObjectAdmin(user_id, collection, key)` (RPC `'delete_object_admin'`).
+- **Curator / Moderator likes (`MODERATOR_LIKED_ID`)**: `Moderate.svelte` includes a Like column (`toggleModeratorLike`) wired directly to `ModeratorLiked.create`/`delete` (using `updateObjectAdmin` / `deleteObjectAdmin` against `MODERATOR_LIKED_ID`, `'5264dc23-a339-40db-bb84-e0849ded4e68'`), updating the featured artworks read in-game via `ModeratorLiked`.
 
 ### Direct Artwork Upload (`src/routes/admin/Upload.svelte`)
 - Allows moderators/admins to upload an image directly into another user's collection (`stopmotion`, `drawing`, `avatar`, `house`).
-- Uses `UserSelect.svelte` (`svelte-select` populated by `ListAllUsers()`).
-- Validates file extension (`png`, `jpg`, `jpeg`, `gif` only), calls `getUploadURL(type, name, filetype)` (RPC `'upload_file'`), `PUT`s the file to the returned presigned URL, and registers the object via `updateObjectAdmin(user.user_id, type, name, JSON.stringify({ url: url[1], displayname: name }), true)`.
+- Uses `UserSelect.svelte` (`svelte-select` populated by `ListAllUsers()` with `SYSTEM_USER_ID` filtered out).
+- Validates file extension (`png`, `jpg`, `jpeg`, `gif` only) and target user, calls `getUploadURL(type, name, filetype, 0, user.user_id)` (RPC `'upload_file'`), `PUT`s the file to the returned presigned URL (checking `res.ok` inside `try/finally { saving = false }`), and registers the object via `updateObjectAdmin(user.user_id, type, name, { url: url[1], displayname: name }, true)`.
 - Shows `SaveAnimation.svelte` while `saving` is true; closes via `pop()`.
 
 ### Debug Page & Profile Wrapper (`src/routes/admin/DebugPage.svelte`, `src/routes/admin/ProfileWrapper.svelte`)
@@ -155,7 +156,7 @@ Reactive flags in `src/App.svelte`:
 - **`svelte-i18n` lives in `AdminMenu.svelte`**: `addMessages()` and `init()` run at module/component init inside `AdminMenu.svelte`. Never conditionally unmount `<AdminMenu />` in `App.svelte` behind `{#if isLoggedIn}` or role checks—`Login.svelte` and all other Svelte views depend on it for `$_()`.
 - **Role & metadata key casing**: use `$Profile.meta.Role` and `$Profile.meta.Azc` (capitalized). Legacy accounts may have lowercase `meta.azc` or `meta.role`. `Update.svelte` calls `$Profile.meta.Role.toLowerCase()` without optional chaining in `update()`, which throws if `meta.Role` is missing.
 - **`MODERATOR_LIKED_ID`**: hardcoded to a production user UUID in `src/constants.js` (with a commented-out test account UUID above it).
-- **`ListAllUsers()` system user**: Nakama's `get_all_users` includes the system user (`00000000-0000-0000-0000-000000000000`), which `Admin.svelte`, `UserSelect.svelte`, and `users.svelte` filter out.
+- **`ListAllUsers()` system user**: Nakama's `get_all_users` includes the system user (`00000000-0000-0000-0000-000000000000`), which `Admin.svelte`, `UserSelect.svelte`, and `users.svelte` filter out (`users.svelte` still uses `list.shift()`).
 - **Unused `ListAllArt` RPC**: `nakamaHelpers.js` exports `ListAllArt(page, ammount)` (RPC `'get_all_art'`, note typo `ammount`), but `Moderate.svelte` uses `listAllObjects()` (RPC `'list_all_storage_object'`) instead.
 - **Server status typo `'succes'`**: `updateObjectAdmin` and `deleteObjectAdmin` in `nakamaHelpers.js` check `payload.status === 'succes'` (single `s`, matching the Nakama server). Do not "fix" to `'success'` without updating the server.
 - **`Register.svelte` sharp edges**:
