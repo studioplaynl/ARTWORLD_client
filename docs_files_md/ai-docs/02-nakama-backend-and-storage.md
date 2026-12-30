@@ -62,6 +62,7 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
 | `setLoader` | *(DOM)* | `(state)` | `boolean` | Toggles `.hide` on `#loader`. |
 | `getDateAndTimeFormatted` | *(local)* | `()` | `string` | ISO timestamp with `:` → `_` and ms stripped (`YYYY-MM-DDTHH_MM_SS`). |
 | `getRandomName` | `fetch('/assets/woordenlijst.json')` | `()` | `Promise<string>` | Random `kleur + dier` name. |
+| *(unauthenticated)* `FeaturedArtBackground.svelte` | `GET /api/featured-art` → RPC `get_featured_art` | `(limit?)` | `Promise<[{ url, collection }]>` | Nginx-proxied read-only RPC returning cached (10 min TTL), shuffled, pre-signed `360px` thumbnails from `FEATURED_ART_CURATOR_ID` (`user1` fallback) `'liked'` collection (`drawing`, `stopmotion`, `flowerchallenge`, `animalchallenge`), stripping all user metadata. Default limit `14`, max `36`. |
 
 ## Image Upload & Conversion Pipeline
 

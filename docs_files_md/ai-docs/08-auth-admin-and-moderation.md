@@ -20,6 +20,11 @@
   - Fullscreen button (`toggleFullscreen()` via `document.documentElement.requestFullscreen()` / `document.exitFullscreen()`).
   - Device-type badge (`getDeviceType()` from `src/helpers/deviceDetection.js` showing mobile/tablet vs laptop icon).
   - `clearCache()` (deletes all `window.caches` keys and reloads) is defined in `Login.svelte` but not wired to any UI button.
+- **Featured-Art Grid (`src/routes/auth/FeaturedArtBackground.svelte`)**:
+  - `Login.svelte` wraps `.register-form` inside `<FeaturedArtBackground>` in a frosted white card (`z-index: 2`, `rgba(255, 255, 255, 0.96)`, `backdrop-filter: blur(8px)`, `2px solid #7300eb`, `border-radius: 20px`), with `.qrModal` above it and `<main>`'s dotted CSS background as a zero-latency fallback.
+  - `FeaturedArtBackground.svelte` mounts at `position: fixed; inset: 0; z-index: 0;` and renders a `5×3` landscape (`3×5` portrait) grid of `14` (`TOTAL_ART_CARDS`) art tiles surrounding the center `.login-cell`.
+  - On mount, it fetches `GET /api/featured-art` (Nginx-proxied to Nakama's `get_featured_art` Go RPC) with `AbortController`, silently falling back to `<main>`'s dotted background on error or non-OK response (never triggering `Notifications.svelte`).
+  - Shuffles and repeats returned items to fill 14 slots, renders `alt=""` + `aria-hidden="true"` (no `user_id`, usernames, or S3 keys in the DOM), fades tiles in on `load`, hides broken tiles on `error`, and animates horizontal spritesheets (`naturalWidth > naturalHeight * 1.3`) at `STOPMOTION_FPS`.
 
 ### QR Code Login (`src/routes/auth/QRScanner.svelte`)
 - Toggled from `Login.svelte` via `qrscanState`; binds `email` and `password`.
@@ -119,13 +124,13 @@ Reactive flags in `src/App.svelte`:
 - Top action links: `/#/register` ("Add new user") and `/#/printSheet` ("Print QR Code Sheet"). Each row links to `/#/update/${user.user_id}`.
 
 ### Moderation (`src/routes/admin/Moderate.svelte`)
-- Browses all users' artworks across 4 collections: `'drawing'` (default), `'stopmotion'`, `'avatar'`, `'house'`.
-- **Pagination**: calls `listAllObjects(SelectedApp, undefined, limit, cursor)` (RPC `'list_all_storage_object'`, `limit = 50`), advancing `cursor = objects[limit - 1].update_time` and tracking back-navigation in `history[]`. Generates 64×64 thumbnails via `convertImage(item.value.url, '64', '64')`.
+- Browses all users' artworks across 6 collections: `'drawing'` (default), `'stopmotion'`, `'avatar'`, `'house'`, `'animalchallenge'`, `'flowerchallenge'`.
+- **Pagination**: calls `listAllObjects(SelectedApp, undefined, limit, cursor)` (RPC `'list_all_storage_object'`, `limit = 50`), tracking per-page request cursors in `history[]` and resetting cursor/history on tab switch; uses a monotonic `requestId` + `Promise.all` + keyed `{#each}` to prevent race conditions. Generates thumbnails without persisting `previewUrl` back into Nakama DB objects, and supports full-size inspection / stop-motion playback.
 - **Two lists**: splits fetched items into active `art` and `trash` (`item.value.status === 'trash'`, shown under "Prullenmand" for moderators/admins).
 - **Row actions** (shared components in `src/routes/components/`):
-  - `NameEdit.svelte`: inline rename (3–24 alphanumeric chars, auto-strips special chars) via `updateTitle(collection, key, title, user_id)`.
+  - `NameEdit.svelte`: inline rename (3–24 alphanumeric chars, auto-strips special chars) via `updateTitle(collection, key, title, user_id)` (uses `updateObjectAdmin` for cross-user edits).
   - `StatusBox.svelte`: toggles `permission_read` (`PERMISSION_READ_PUBLIC` vs private) via `updateObjectAdmin`, or restores trashed items via `moveToArt(row)` (`value.status = ''`).
-  - `DownloadButton.svelte`: `<a download>` pointing to `${window.location.origin}/${row.value.url}`.
+  - `DownloadButton.svelte`: fetches a presigned download URL via `getFile(row.value.url)` (`download_file` RPC).
   - `DeleteButton.svelte`: soft-deletes active items via `moveToTrash(row)` (`value.status = 'trash'` + `updateObjectAdmin`), or opens `ModalDialog` to permanently delete trashed items via `removeFromTrash(row)` -> `deleteObjectAdmin(user_id, collection, key)` (RPC `'delete_object_admin'`).
 - **Moderator likes (`MODERATOR_LIKED_ID`)**: moderator-featured artworks are NOT toggled inside `Moderate.svelte`; instead, a dedicated moderator account's likes are read in-game via `ModeratorLiked` (`src/storage.js`), which calls `listAllObjects('liked', MODERATOR_LIKED_ID)` using the hardcoded UUID in `src/constants.js` (`'5264dc23-a339-40db-bb84-e0849ded4e68'`).
 
@@ -149,17 +154,10 @@ Reactive flags in `src/App.svelte`:
 - **`checkLoginExpired()` is broken in two ways**: it is declared `async` (`src/helpers/nakamaHelpers.js`), so `if (checkLoginExpired() === true)` in `App.svelte` and `Login.svelte` compares a `Promise` to `true` (always `false`). Additionally, its check `parseInt(`${session.expires_at}000`, 10) > Date.now()` is inverted (`>` instead of `<`), returning `true` when the token is *not* expired. Session expiry is effectively enforced only when `restoreSession()`'s `client.sessionRefresh()` rejects.
 - **`svelte-i18n` lives in `AdminMenu.svelte`**: `addMessages()` and `init()` run at module/component init inside `AdminMenu.svelte`. Never conditionally unmount `<AdminMenu />` in `App.svelte` behind `{#if isLoggedIn}` or role checks—`Login.svelte` and all other Svelte views depend on it for `$_()`.
 - **Role & metadata key casing**: use `$Profile.meta.Role` and `$Profile.meta.Azc` (capitalized). Legacy accounts may have lowercase `meta.azc` or `meta.role`. `Update.svelte` calls `$Profile.meta.Role.toLowerCase()` without optional chaining in `update()`, which throws if `meta.Role` is missing.
-- **`MODERATOR_LIKED_ID` & `ModeratorLiked` store**: `MODERATOR_LIKED_ID` is hardcoded to a production user UUID in `src/constants.js` (with a commented-out test account UUID above it). In `src/storage.js`, `ModeratorLiked.subscribe` is mistakenly bound to `likedStore.subscribe` instead of `moderatorLikedStore.subscribe`.
-- **`ListAllUsers()` index-0 drop**: Nakama's `get_all_users` returns the system user at index 0. `Admin.svelte` and `users.svelte` call `list.shift()` to strip it, whereas `UserSelect.svelte` does not.
+- **`MODERATOR_LIKED_ID`**: hardcoded to a production user UUID in `src/constants.js` (with a commented-out test account UUID above it).
+- **`ListAllUsers()` system user**: Nakama's `get_all_users` includes the system user (`00000000-0000-0000-0000-000000000000`), which `Admin.svelte`, `UserSelect.svelte`, and `users.svelte` filter out.
 - **Unused `ListAllArt` RPC**: `nakamaHelpers.js` exports `ListAllArt(page, ammount)` (RPC `'get_all_art'`, note typo `ammount`), but `Moderate.svelte` uses `listAllObjects()` (RPC `'list_all_storage_object'`) instead.
 - **Server status typo `'succes'`**: `updateObjectAdmin` and `deleteObjectAdmin` in `nakamaHelpers.js` check `payload.status === 'succes'` (single `s`, matching the Nakama server). Do not "fix" to `'success'` without updating the server.
 - **`Register.svelte` sharp edges**:
   - `updateQrCanvas()` hardcodes `https://artworld.vrolijkheid.nl/#/login/...` even when `client.host === BETAWORLD_IP`.
   - `onSubmit()` unconditionally calls `batchUserGenerator(registerNextUser)` after 1000 ms; single-user submission relies on `fromUser = 0, toUser = 0` causing `incrementUser (1) > 0` to exit immediately (and triggers `alert('Please select an AZC')` if `azc === null`).
-- **`Update.svelte` sharp edges**:
-  - When `params.user` is omitted (editing self), `onMount` forgets `meta = account.meta`, so submitting overwrites `meta` with `{}` (preserving only `Azc`/`Role` if admin).
-  - `resetPassword()` has `if (!passwordCheckValid) return;` commented out and no UI role guard (relies on server RPC authorization).
-- **`Moderate.svelte` sparse array on delete**: `removeFromTrash()` and `moveToArt()` use `delete trash[i]`, leaving `undefined` holes in `trash` rather than splicing.
-- **`Upload.svelte` ignores route params**: `App.svelte` registers `/upload/:user?/:name?`, but `Upload.svelte` does not export `params` and always starts with an empty form.
-- **`AdminMenu.svelte` moderator i18n key mismatch**: admin uses `$_('nav.upload')`, while moderator uses `$_('role.upload')`.
-- **`DebugPage.svelte` template typo**: the "leave" button uses native HTML `onclick="{leave}"` instead of Svelte `on:click="{leave}"`.

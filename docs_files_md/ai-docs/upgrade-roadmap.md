@@ -8,9 +8,9 @@ This document captures prioritized bug fixes, new features, and architectural up
 
 | Priority | Idea | Verdict | Effort | Value for Kids & Dev | Bottom Line |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| **1** | **Admin & Moderation Artwork Bugs** | **Fix urgently** | Medium (2–4 days) | **Very High** | 19 bugs found (10 critical): crashes on delete/restore, broken pagination, renaming clones art into admin's account & exposes private art, moderation saves `64×64` thumbnails into DB. |
+| **1** | **Admin & Moderation Artwork Bugs** | **Done** | Medium (2–4 days) | **Very High** | Fixed all 19 bugs (10 critical + 9 medium/low) across `Moderate.svelte`, `ProfilePage.svelte`, `Upload.svelte`, `Update.svelte`, `Admin.svelte`, `storage.js`, `nakamaHelpers.js`, and shared components. |
 | **2** | **Klecks drawing engine** | **Do it (Hybrid)** | Medium (1–2 wks) | **Very High** | Biggest UX win kids will actually feel. Build a lean Canvas2D frame engine + cherry-pick Klecks' MIT brushes instead of ripping out Klecks' UI. |
-| **3** | **Login Screen Featured-Art Grid** | **Do it** | Small–Med (1–3 days) | **High** | Show `user1`'s (`MODERATOR_LIKED_ID`) liked artworks behind a frosted login card. Requires picking an unauthenticated data path (recommended: Nginx-proxied read-only RPC or cron JSON). |
+| **3** | **Login Screen Featured-Art Grid** | **Done** | Small–Med (1–3 days) | **High** | Implemented via `get_featured_art` Go RPC (`GET /api/featured-art`) and `FeaturedArtBackground.svelte` behind a frosted login card. See [08-auth-admin-and-moderation.md](08-auth-admin-and-moderation.md). |
 | **4** | **UI Consistency (vs. Material UI)** | **Skip Material; use own tokens** | Low–Med (2–4 days) | **High** | Material looks too corporate and has Svelte 4/maintenance issues. Centralize the playful purple/pill aesthetic with CSS tokens + 6–8 Svelte primitives. |
 | **5** | **Routing (vs. Ember)** | **Skip Ember; tidy current bridge** *(core bugs fixed)* | Low (1–2 days) | **Medium** | Ember is a full competing framework, not a router. Keep `svelte-spa-router`; core bugs in `UrlHelpers.js`, `playerState.js`, and `SceneSwitcher.js` are fixed, optional nav facade remains. |
 | **6** | **Phaser 4+** | **Upgrade when convenient** | Small–Med (1–2 days) | **Medium** | Phaser `4.3.0` + `phaser4-rex-plugins` are stable. Adds native WebGL context-loss recovery on tablets; main task is adding `.render()` to `RenderTexture` calls. |
@@ -20,32 +20,14 @@ This document captures prioritized bug fixes, new features, and architectural up
 
 ---
 
-## 1. Admin & Moderation Artwork Bugs *(High Priority)*
+## 1. Admin & Moderation Artwork Bugs *(Done)*
 
-**Verdict:** **Fix urgently** · **Effort:** 2–4 days · **Value:** Very High (fixes crashes, broken downloads/pagination, and silent data corruption)
+**Status:** **Fixed** — all 10 critical/functional bugs and 9 medium/low bugs were merged to `main` (without the Klecks drawing engine changes):
+- **Moderation & Trash (`Moderate.svelte`, `ModalDialog.svelte`, `DeleteButton.svelte`, `DownloadButton.svelte`, `StatusBox.svelte`):** Replaced `delete trash[i]` with immutable filtering, fixed cursor/history pagination & tab resets, added monotonic `requestId` + `Promise.all` + keyed `{#each}`, stripped `previewUrl` from persisted DB values, wired `DownloadButton` to `getFile()`, fixed `ModalDialog` close/Enter/click handling, added full-size inspection/stop-motion playback & `animalchallenge`/`flowerchallenge` tabs.
+- **Renaming, Profile & Upload (`nakamaHelpers.js`, `NameEdit.svelte`, `ProfilePage.svelte`, `Upload.svelte`, `storage.js`):** Routed cross-user renames and profile moderation through `updateObjectAdmin`, fixed `ProfilePage` admin private/trashed listing & index-`0` checks, fixed `Upload.svelte` filename/user/validation/error handling, fixed `ModeratorLiked.subscribe`, `Liked.get()`, and `ArtworkOptions.js` `previewUrl` typo.
+- **Auth, Admin & UI polish (`App.svelte`, `Update.svelte`, `Admin.svelte`, `UserSelect.svelte`, `AdminMenu.svelte`, `ArtworkLoader.svelte`, `ArtListView.svelte`, `Liked.svelte`, `ToggleLikeButton.svelte`, `DebugPage.svelte`, `IconRenderer.svelte`):** Tightened route guards, preserved `meta` in `Update.svelte`, guarded null `meta`/system user, fixed `AdminMenu` i18n key (`nav.upload`), fixed `AW-icon-square-music.svg` double extension, and fixed `DebugPage` `on:click`.
 
-### Critical / Functional Bugs (10)
-1. **Sparse-array crash on permanent delete & restore from trash** (`src/routes/admin/Moderate.svelte:81-91, 117-137, 308-347`): `delete trash[i]` leaves `undefined` holes, crashing `{#each trash as item}` with `TypeError`. Replace with `trash = trash.filter(...)` and `await` admin RPCs inside `try/catch`.
-2. **Pagination broken in 3 ways** (`Moderate.svelte:143-197`): switching tabs never resets `cursor = undefined`; off-by-one crash on 49-item pages (`objects.length >= limit - 1` reads `objects[49]`); back button (`<`) re-fetches page 2 and makes page 1 unreachable. Store the *request* cursor per page and reset both `cursor` & `history` on tab switch.
-3. **Renaming clones art into admin's account, crashes on private art, and leaks private art** (`src/helpers/nakamaHelpers.js:159-174, 244-269`, `src/routes/components/NameEdit.svelte:22`): `updateTitle` calls `getObject` (fails on other users' private art) and `updateObject` (ignores `userID`, coerces `permission_read = 1` to public `2`, and omits `await`). Use `updateObjectAdmin` whenever `uid !== session.user_id`.
-4. **Download button points to `window.location.origin`** (`src/routes/components/DownloadButton.svelte:5-10`): downloads 404/`index.html` instead of calling `getFile(row.value.url)` (`download_file` RPC).
-5. **Moderating persists `64×64` `previewUrl` into Nakama DB** (`Moderate.svelte:98, 122, 170`, `src/routes/components/StatusBox.svelte:35`, `src/storage.js:569`): permanently degrades thumbnails and breaks multi-frame stop-motions. Keep thumbnail URLs off `item.value` (or strip `previewUrl` before `updateObjectAdmin`).
-6. **Async `forEach` race condition & unkeyed `{#each}`** (`Moderate.svelte:166-179, 257, 308`): scrambles chronological order, mixes items across tab switches, and reuses stale row subcomponents. Use a monotonic `requestId` + `Promise.all` + keyed `{#each}`.
-7. **Permanent-delete `ModalDialog` stays stuck open & Enter/click bugs** (`src/routes/components/ModalDialog.svelte:6-31`, `src/routes/components/DeleteButton.svelte:81-135`): setting `showModal = false` never calls `dialog.close()`; click sits on inner `<img>` instead of `<button>`; global `window` Enter triggers delete while Cancel has `autofocus`.
-8. **Admin moderation via `/#/profile/:user` broken in 6 ways** (`src/routes/ProfilePage.svelte:96-103, 193-223, 353`, `src/storage.js:820-855, 920-954`): inverted `limit !== undefined` check hides private artworks from admins; unawaited `Promise.all` shows stale user data; visibility/trash write to admin's account; `if (artworkIndex)` skips index `0`; trashed art hidden from admins; wrong house lookup & self-displayname overwrite.
-9. **`Upload.svelte` corrupts S3 filenames/paths & locks UI on error** (`src/routes/admin/Upload.svelte:36-67`): missing `version` arg creates `undefined_${name}.${ext}`; `upload_file` uses admin's UUID instead of target `user.user_id`; double-stringifies `value`; `.split('.')[1]` breaks multi-dot filenames; no validation, `res.ok` check, or `try/finally { saving = false }`.
-10. **Featured-like store wiring bugs** (`src/storage.js:325, 119-135`, `src/routes/game/class/ArtworkOptions.js:128`): `ModeratorLiked.subscribe` binds `likedStore.subscribe` instead of `moderatorLikedStore.subscribe`; `Liked.get()` doesn't `await` `listAllObjects`; `ArtworkOptions.js` saves `previewURl` (capital `R` typo).
-
-### Medium & Low Bugs (9)
-- **No full-size inspection, stop-motion playback, or challenge tabs** (`animalchallenge`, `flowerchallenge`) in `Moderate.svelte`.
-- **`NameEdit.svelte`**: double-submits (`form on:submit` + `button on:click`), crashes on `undefined` displayname, no Cancel/Escape, clipped `.warning`.
-- **Enter key double-toggles visibility** in `StatusBox.svelte:60` and `VisibilityToggle.svelte:31` (redundant `on:keydown` on `<button>`); no error rollback.
-- **Weak route guards** on `/users` & `/update/:user?` in `src/App.svelte:156-163`; `Update.svelte` wipes `meta` when `params.user` is absent; `resetPasswordAdmin` checks wrong field.
-- **`Admin.svelte`**: null crashes on missing `meta`/`name`, missing `'Unknown'` location, clipped hover tooltips, unsafe `list.shift()` (and `UserSelect.svelte` includes system user).
-- **`ArtworkLoader.svelte` & `ArtListView.svelte`**: subscription leak in `ArtworkLoader`, stop-motion `beforeUpdate`/transform reset bugs, `clickable` vs `artClickable` prop typo, wrong row index in `toggleSendTo`.
-- **`Liked.svelte` & `ToggleLikeButton.svelte`**: squashed stop-motions, unguarded `friendHome.value.posX`, unawaited `forEach`, heart button doesn't reflect state.
-- **`AdminMenu.svelte`**: broken `$_('role.upload')` i18n key (should be `$_('nav.upload')`) and menu stays open over `.app-close`.
-- **Minor**: `AW-icon-square-music.svg.svg` double extension (`Moderate.svelte:30`, `ProfilePage.svelte:55`), empty `getTypeIcon()` for `avatar`/`house`, missing optional chaining on `$Profile.meta.Role`, `storage.js` `getArtwork()` calling `.find()` on store directly, `DebugPage.svelte` native `onclick`, `Update.svelte` object bound to `<textarea>`.
+See [08-auth-admin-and-moderation.md](08-auth-admin-and-moderation.md) for current behavior.
 
 ---
 
@@ -78,24 +60,11 @@ In `src/routes/apps/DrawingApp.svelte` (1,985 LOC), ARTWORLD uses `fabric-with-e
 
 ---
 
-## 3. Login Screen Featured-Art Grid
+## 3. Login Screen Featured-Art Grid *(Done)*
 
-**Verdict:** **Do it** · **Effort:** 1–3 days · **Value:** High (showcases kids' art immediately on arrival)
+**Status:** **Implemented** (Option 1: Nginx-proxied `get_featured_art` Nakama Go RPC + `src/routes/auth/FeaturedArtBackground.svelte` + frosted card in `src/routes/auth/Login.svelte`).
 
-### How featured artworks work today
-- Featured artworks come from a single curator UUID (`user1`): `MODERATOR_LIKED_ID = '5264dc23-a339-40db-bb84-e0849ded4e68'` (`src/constants.js:407`), stored in Nakama collection `'liked'`.
-- Because S3 has **Block All Public Access** and AWS Serverless Image Handler uses **`EnableSignature: Yes`**, the client cannot load raw S3 keys directly — signed thumbnail URLs must be generated server-side, and `$Session` is `null` on `src/routes/auth/Login.svelte`.
-
-### Data-Fetching Options (Pick One Before Building)
-1. **Option 1 (Recommended — Best security & speed):** Add a small read-only Nakama Go RPC (`get_featured_art`) returning cached, pre-signed `200px` `[{ url, collection }]` (stripping all `user_id`/usernames), exposed via a single Nginx proxy route (`GET /api/featured-art` → Nakama with server-side `http_key` + Nginx cache). Zero secrets in the browser, 1 fast request.
-2. **Option 2 (No Go rebuild):** A server cron job writes refreshed signed thumbnail URLs to a static `/featured-art.json` served by Nginx; `Login.svelte` fetches it directly.
-3. **Option 3 (Zero server changes, lower security):** Authenticate a dedicated restricted `speler` guest account into a local variable (never `$Session` / `localStorage`, never `user1`), fetch `list_all_storage_object` + `convert_image`, cache in `sessionStorage`, and discard session.
-
-### UI, Privacy & Resilience Plan
-- Create `src/routes/auth/FeaturedArtBackground.svelte` mounted at `position: fixed; inset: 0; z-index: 0; pointer-events: none;` with a soft translucent scrim (`z-index: 1`) and the existing dotted CSS background on `<main>` as zero-latency fallback.
-- Wrap `.register-form` in `Login.svelte` inside a frosted white card (`z-index: 2; background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(8px); border: 2px solid #7300eb; border-radius: 20px;`) and keep `.qrModal` at `z-index: 3`.
-- **Privacy:** Render `alt=""` + `aria-hidden="true"`, never expose `user_id`/usernames/S3 keys in the DOM, and ensure all `user1`-liked items are approved for public login-page display.
-- **Stop-motions & errors:** Filter to square drawings (`drawing`, `flowerchallenge`) or display frame 0 statically for horizontal spritesheets (`naturalWidth > naturalHeight`). Cap to 24–36 shuffled tiles, wrap fetches in `try/catch` (never trigger `Notifications.svelte`'s global `onunhandledrejection`), fade in on `load`, hide broken tiles on `error`, and ignore late responses in `onDestroy`.
+See [08-auth-admin-and-moderation.md](08-auth-admin-and-moderation.md#emailpassword-login-srcroutesauthloginsvelte-srchelpersnakamahelpersjs) for the client UI/privacy behavior and [02-nakama-backend-and-storage.md](02-nakama-backend-and-storage.md) for the `get_featured_art` RPC details.
 
 ---
 
