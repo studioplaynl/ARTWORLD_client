@@ -23,6 +23,62 @@ class Player {
     });
   }
 
+  static loadAvatarSpritesheet(scene, key, url, onComplete) {
+    if (scene.textures.exists(key)) {
+      onComplete();
+      return;
+    }
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!scene || !scene.textures) return;
+      if (!scene.textures.exists(key)) {
+        const srcHeight = img.naturalHeight || img.height;
+        const srcWidth = img.naturalWidth || img.width;
+        const frameCount = Math.max(1, Math.round(srcWidth / srcHeight));
+        const targetSize = AVATAR_SPRITESHEET_LOAD_SIZE;
+
+        if (srcHeight === targetSize && srcWidth === frameCount * targetSize) {
+          scene.textures.addSpriteSheet(key, img, {
+            frameWidth: targetSize,
+            frameHeight: targetSize,
+          });
+        } else {
+          // Normalize unresized spritesheets (e.g. 1024px local dev or 2048px legacy)
+          // to targetSize per square frame so Phaser slices every frame accurately
+          // and never exceeds mobile WebGL MAX_TEXTURE_SIZE.
+          const canvas = document.createElement('canvas');
+          canvas.width = frameCount * targetSize;
+          canvas.height = targetSize;
+          const ctx = canvas.getContext('2d');
+          for (let i = 0; i < frameCount; i++) {
+            ctx.drawImage(
+              img,
+              i * srcHeight,
+              0,
+              srcHeight,
+              srcHeight,
+              i * targetSize,
+              0,
+              targetSize,
+              targetSize
+            );
+          }
+          scene.textures.addSpriteSheet(key, canvas, {
+            frameWidth: targetSize,
+            frameHeight: targetSize,
+          });
+        }
+      }
+      onComplete();
+    };
+    img.onerror = (err) => {
+      dlog('Failed to load avatar spritesheet:', key, url, err);
+    };
+    img.src = url;
+  }
+
   /** Load users' avatar from server, after initially loading default avatar */
   loadPlayerAvatar(scene, placePlayerX, placePlayerY, userprofile) {
     const { artworldToPhaser2DX, artworldToPhaser2DY } = CoordinatesTranslator;
@@ -119,37 +175,25 @@ class Player {
     // ManageSession.lastMoveCommand.location = ManageSession.location;
     // dlog('ManageSession.lastMoveCommand', ManageSession.lastMoveCommand);
 
-    // if for some reason the url of the player avatar is empty, load the default avatar
-    if (userprofile.url === '') {
-      dlog("avatar url is empty, set to default 'avatar1' ");
-      Player.reloadDefaultAvatar();
+    // if for some reason the url of the player avatar is empty, keep the default avatar
+    if (!userprofile.url) {
+      dlog("avatar url is empty, keeping default 'avatar1'");
+      if (this.subscribedToProfile !== true) {
+        this.subscribeToProfile();
+      }
+      return;
     }
 
     // if the texture doesnot exists (if it is new) load it and attach it to the player
     if (!scene.textures.exists(scene.playerAvatarKey)) {
-      // dlog("didn't exist yet: scene.textures.exists(scene.playerAvatarKey)", scene.playerAvatarKey);
       const fileNameCheck = scene.playerAvatarKey;
 
-      // convert the avatar url to a converted png url
-      // console.log('userprofile.url', userprofile.url);
-
-      scene.load
-        .spritesheet(fileNameCheck, userprofile.url, {
-          frameWidth: AVATAR_SPRITESHEET_LOAD_SIZE,
-          frameHeight: AVATAR_SPRITESHEET_LOAD_SIZE,
-        })
-        .on(
-          `filecomplete-spritesheet-${fileNameCheck}`,
-          () => {
-            // dlog('filecomplete-spritesheet scene.playerAvatarKey', scene.playerAvatarKey);
-            if (this.subscribedToProfile !== true) {
-              this.subscribeToProfile();
-            }
-            Player.attachAvatarToPlayer(scene, fileNameCheck);
-          },
-          scene
-        );
-      scene.load.start(); // start loading the image in memory
+      Player.loadAvatarSpritesheet(scene, fileNameCheck, userprofile.url, () => {
+        if (this.subscribedToProfile !== true) {
+          this.subscribeToProfile();
+        }
+        Player.attachAvatarToPlayer(scene, fileNameCheck);
+      });
     } else {
       // else reload the already in memory avatar
       // dlog('existed already: scene.textures.exists(scene.playerAvatarKey)');
@@ -315,24 +359,10 @@ class Player {
       // if the texture already exists attach it again to the player
       // const preExisting = false
       if (!scene.textures.exists(avatarKey)) {
-        // dlog('scene.textures.exists(avatarKey)', scene.textures.exists(avatarKey));
-        // add it to loading queue
-        scene.load
-          .spritesheet(avatarKey, onlinePlayer.url, {
-            frameWidth: AVATAR_SPRITESHEET_LOAD_SIZE,
-            frameHeight: AVATAR_SPRITESHEET_LOAD_SIZE,
-          })
-          .on(
-            `filecomplete-spritesheet-${avatarKey}`,
-            () => {
-              this.attachAvatarToOnlinePlayer(scene, onlinePlayer, avatarKey);
-            },
-            scene
-          );
-        // when file is finished loading the attachToAvatar function is called
-        scene.load.start(); // start loading the image in memory
+        Player.loadAvatarSpritesheet(scene, avatarKey, onlinePlayer.url, () => {
+          this.attachAvatarToOnlinePlayer(scene, onlinePlayer, avatarKey);
+        });
       } else {
-        // dlog('scene.textures.exists(avatarKey)', scene.textures.exists(avatarKey));
         // attach the avatar to the onlinePlayer when it is already in memory
         this.attachAvatarToOnlinePlayer(scene, onlinePlayer, avatarKey);
       }

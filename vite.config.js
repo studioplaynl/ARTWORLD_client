@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, defaultClientConditions } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import replace from '@rollup/plugin-replace';
 import path from 'path';
@@ -17,6 +17,7 @@ export default defineConfig({
     }
   },
   resolve: {
+    conditions: ['svelte', ...defaultClientConditions],
     alias: {
       'svelte-icons': path.resolve(__dirname, 'node_modules/svelte-icons')
     }

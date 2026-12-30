@@ -14,7 +14,7 @@
  *
  *  It is used in the frieds, liked, profile page
  */
-  import { onMount, onDestroy, beforeUpdate, createEventDispatcher } from 'svelte';
+  import { onMount, onDestroy, createEventDispatcher } from 'svelte';
   import { push } from 'svelte-spa-router';
   import { STOPMOTION_FPS } from '../../constants';
   import { homeElement_Selected } from '../../storage';
@@ -46,7 +46,7 @@
 
   // Subscribe to the store
   let currentActiveId;
-  activeDeleteButtonId.subscribe(value => {
+  const unsubscribeActiveDeleteButtonId = activeDeleteButtonId.subscribe(value => {
     if (value !== instanceId && deleteCheck) {
       // Reset this instance's deleteCheck if another button becomes active
       deleteCheck = false;
@@ -54,8 +54,57 @@
     currentActiveId = value;
   });
 
+  function resetStopmotion() {
+    clearInterval(interval);
+    interval = null;
+    frame = 0;
+    frameCount = 1;
+    isStopmotion = false;
+    if (image) {
+      image.style.transform = '';
+    }
+  }
+
+  function updateStopmotionAnimation() {
+    clearInterval(interval);
+    interval = null;
+
+    if (!image || !image.naturalWidth || !image.naturalHeight) {
+      isStopmotion = false;
+      frameCount = 1;
+      frame = 0;
+      if (image) {
+        image.style.transform = '';
+      }
+      return;
+    }
+
+    isStopmotion = image.naturalWidth > image.naturalHeight;
+
+    if (isStopmotion) {
+      frameCount = Math.max(1, Math.floor(image.naturalWidth / image.naturalHeight));
+      frame = 0;
+      image.style.transform = 'translateX(0)';
+      if (animateStopmotion && frameCount > 1) {
+        interval = setInterval(() => {
+          if (!image) {
+            clearInterval(interval);
+            interval = null;
+            return;
+          }
+          frame = (frame + 1) % frameCount;
+          image.style.transform = `translateX(-${(frame * 100) / frameCount}%)`;
+        }, 1000 / STOPMOTION_FPS);
+      }
+    } else {
+      frameCount = 1;
+      frame = 0;
+      image.style.transform = '';
+    }
+  }
+
+  let prevArtworkUrl = null;
   $: {
-    // console.log('row', row);
     if (row) {
       if (row.user) {
         artworkUrl = row.user.url;
@@ -63,10 +112,22 @@
         artworkUrl = row.value.previewUrl;
       } else if (row.img) {
         artworkUrl = row.img;
+      } else {
+        artworkUrl = null;
       }
-      // Determine if it's a stopmotion based on image dimensions
-      isStopmotion = false;
+    } else {
+      artworkUrl = null;
     }
+
+    if (artworkUrl !== prevArtworkUrl) {
+      prevArtworkUrl = artworkUrl;
+      resetStopmotion();
+    }
+  }
+
+  $: if (image && image.complete && image.naturalWidth > 0) {
+    void animateStopmotion;
+    updateStopmotionAnimation();
   }
 
   onMount(() => {
@@ -74,30 +135,10 @@
     window.addEventListener('click', handleClickOutsideDeleteButton);
   });
 
-  beforeUpdate(async () => {
-    if (image) {
-      clearInterval(interval);
-      // Check if it's a stopmotion after the image has loaded
-      isStopmotion = image.naturalWidth > image.naturalHeight;
-      
-      if (isStopmotion) {
-        frameCount = Math.floor(image.naturalWidth / image.naturalHeight);
-        if (animateStopmotion) {
-          interval = setInterval(() => {
-            frame = (frame + 1) % frameCount;
-            image.style.transform = `translateX(-${frame * 100 / frameCount}%)`;
-          }, 1000 / STOPMOTION_FPS);
-        } else {
-          // For non-animated stopmotions, ensure we show the first frame (position 0)
-          frame = 0;
-          image.style.transform = 'translateX(0)';
-        }
-      }
-    }
-  });
-
   onDestroy(() => {
     clearInterval(interval);
+    interval = null;
+    unsubscribeActiveDeleteButtonId();
     window.removeEventListener('click', handleClickOutsideDeleteButton);
     // Clean up if this was the active delete button
     if (currentActiveId === instanceId) {
@@ -164,24 +205,7 @@
   }
 
   function handleImageLoad() {
-    if (image) {
-      isStopmotion = image.naturalWidth > image.naturalHeight;
-      
-      if (isStopmotion) {
-        frameCount = Math.floor(image.naturalWidth / image.naturalHeight);
-        if (animateStopmotion) {
-          clearInterval(interval);
-          interval = setInterval(() => {
-            frame = (frame + 1) % frameCount;
-            image.style.transform = `translateX(-${frame * 100 / frameCount}%)`;
-          }, 1000 / STOPMOTION_FPS);
-        } else {
-          // For non-animated stopmotions, ensure we show the first frame
-          frame = 0;
-          image.style.transform = 'translateX(0)';
-        }
-      }
-    }
+    updateStopmotionAnimation();
   }
 </script>
 

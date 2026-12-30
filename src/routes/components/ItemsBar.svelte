@@ -54,9 +54,9 @@
         // would return azc and role instead of Azc and Role
         let profileAzc = '';
         // dlog('$Profile: ', $Profile)
-        if ($Profile.meta.Azc) {
+        if ($Profile?.meta?.Azc) {
           profileAzc = $Profile.meta.Azc;
-        } else if ($Profile.meta.azc) {
+        } else if ($Profile?.meta?.azc) {
           profileAzc = $Profile.meta.azc;
         } else {
           profileAzc = 'GreenSquare';
@@ -106,12 +106,22 @@
 
   async function goHome() {
     if ($ShowItemsBar) {
+      const houseScene =
+        userHouseObject?.key ||
+        $Profile?.meta?.Azc ||
+        $Profile?.meta?.azc ||
+        'GreenSquare';
+      const rawPosX = Number(userHouseObject?.value?.posX);
+      const rawPosY = Number(userHouseObject?.value?.posY);
+      const safePosX = Number.isFinite(rawPosX) ? rawPosX : 0;
+      const safePosY = Number.isFinite(rawPosY) ? rawPosY : 0;
+
       // place user next to nameplate of home
-      const playerPosX = userHouseObject.value.posX - 40;
-      const playerPosY = userHouseObject.value.posY - 50;
+      const playerPosX = safePosX - 40;
+      const playerPosY = safePosY - 50;
 
       PlayerLocation.set({
-        scene: userHouseObject.key,
+        scene: houseScene,
         // house: ManageSession.userProfile.id,
       });
 
@@ -147,7 +157,7 @@
 {#if $location !== '/login' && !$ShowItemsBar}
   <div id="itemsButton">
     <button on:click="{openItemsBar}" class="avatar">
-      <img src="{$Profile.url}" alt="{$Profile.username}" />
+      <img src="{$Profile.url || 'assets/SHB/svg/AW-icon-friend.svg'}" alt="{$Profile.username}" />
     </button>
   </div>
 {/if}
@@ -166,11 +176,11 @@
 
       <!-- opens panel with edit avatar, edit home, see all artworks -->
       <button on:click={() => toggleView('profilePage')} class="avatar">
-        <img src="{$Profile.url}" alt="{$Profile.username}" />
+        <img src="{$Profile.url || 'assets/SHB/svg/AW-icon-friend.svg'}" alt="{$Profile.username}" />
       </button>
 
       <!-- first item above avatar: home image, takes user next to the house -->
-      <button on:click="{() => { goHome(); }}" class="home"> <img src="{$myHome.url}" alt="My Home" /> </button>
+      <button on:click="{() => { goHome(); }}" class="home"> <img src="{$myHome?.url || 'assets/SHB/svg/AW-icon-home.svg'}" alt="My Home" /> </button>
 
       <button on:click={() => toggleView('awards')}>
         <img

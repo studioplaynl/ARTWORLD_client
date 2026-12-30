@@ -1,7 +1,6 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
   import Drawing from './DrawingApp.svelte';
-  import { dlog } from '../../helpers/debugLog';
   import {
     STOPMOTION_MAX_FRAMES,
     STOPMOTION_FPS,
@@ -25,50 +24,33 @@
     if (drawing) {
       return drawing.saveHandler();
     }
+    return data;
   };
 
-  onMount(() => {
-    // Initialize first frame with empty canvas
-    if (drawing) {
-      framesArray[0] = drawing.getEmptyFrameData();
+  onDestroy(() => {
+    if (playPreviewInterval) {
+      clearInterval(playPreviewInterval);
+      playPreviewInterval = null;
     }
   });
 
   function switchFrame(frameNumber) {
-    currentFrame = frameNumber;
+    if (drawing) {
+      currentFrame = drawing.switchFrame(frameNumber);
+    } else {
+      currentFrame = frameNumber;
+    }
   }
 
   function addFrame() {
-    if (drawing) {
-      // Save current frame before adding new one
-      drawing.putDrawingCanvasIntoFramesArray(currentFrame);
-      
-      // Add empty frame
-      const emptyFrameData = drawing.getEmptyFrameData();
-      framesArray[frames] = emptyFrameData;
-      
-      if (frames < STOPMOTION_MAX_FRAMES) {
-        frames++;
-        currentFrame = frames;
-      }
+    if (drawing && frames < STOPMOTION_MAX_FRAMES) {
+      drawing.addFrame();
     }
   }
 
   function deleteFrame(deleteableFrame) {
-    const deleteframe = deleteableFrame - 1;
-    
-    if (deleteframe >= 0 && deleteframe < framesArray.length) {
-      framesArray.splice(deleteframe, 1);
-      framesArray = [...framesArray]; // Trigger reactivity
-      
-      // update drawingCanvas with currentFrame
-      drawing.getImageFromFramesArray(currentFrame - 1);
-    }
-
-    onFrameContentDeleted();
-    // Only increment changes if we're working with a loaded file
-    if (file.loaded) {
-      changes = Math.max(0, changes + 1);
+    if (drawing) {
+      drawing.deleteFrame(deleteableFrame);
     }
   }
 
@@ -82,25 +64,19 @@
       playPreviewInterval = null;
     } else {
       playPreviewInterval = setInterval(() => {
-        if (currentFrame === frames) currentFrame = 1;
-        else {
-          currentFrame = Math.min(frames, currentFrame + 1);
-        }
+        const nextFrame = currentFrame >= frames ? 1 : currentFrame + 1;
+        switchFrame(nextFrame);
       }, 1000 / STOPMOTION_FPS);
     }
   }
 
   function onClearCanvas() {
+    if (playPreviewInterval) {
+      clearInterval(playPreviewInterval);
+      playPreviewInterval = null;
+    }
     currentFrame = 1;
     frames = 1;
-    if (drawing) {
-    drawing.putDrawingCanvasIntoFramesArray(1);
-  }
-  }
-
-  function onFrameContentDeleted() {
-    frames = Math.max(1, frames - 1);
-    if (currentFrame > frames) currentFrame = frames;
   }
   
 
@@ -120,7 +96,6 @@
     stopMotion="{true}"
     enableOnionSkinning="{enableOnionSkinning && enableEditor}"
     on:save
-    on:frameContentDeleted="{onFrameContentDeleted}"
     on:clearCanvas="{onClearCanvas}"
   >
     <svelte:fragment slot="stopmotion">
@@ -173,8 +148,9 @@
                   </div>
                   {#if currentFrame === index + 1 && frames > 1}
                     <button
+                      type="button"
                       class="clear-button-styles stopmotion__delete"
-                      on:click={() => {
+                      on:click|stopPropagation={() => {
                         deleteFrame(index + 1);
                       }}
                     >

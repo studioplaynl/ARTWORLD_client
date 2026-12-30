@@ -44,31 +44,25 @@
 
   export let params = {};
   export let userID = null;
-  let avatar;
-  let house;
-  let columns = [];
-
-  const drawingIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-square-drawing.svg" />';
-  const stopMotionIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-square-animation.svg" />';
-  const AudioIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-square-music.svg.svg" />';
-  const videoIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-play.svg" />';
-  const animalChallengeIcon = '<img class="icon" src="/assets/svg/apps/animalChallenge-icon.svg" />';
-  const flowerChallengeIcon = '<img class="icon" src="/assets/svg/apps/flowerChallenge-icon.svg" />';
+  let avatar = '';
+  let house = '';
 
   let loader = true;
-  let useraccount;
+  let useraccount = null;
   let username = '';
   let prevUserName = '';
   let id = null;
-  let CurrentUser;
+  let CurrentUser = false;
   let usernameEditable = false;
   let usernameIsEditting = false;
-  let store;
+  let store = ArtworksStore;
+  let activeRequestId = 0;
 
+  $: sessionUserId = $Session?.user_id || null;
+  $: targetProfileId = params?.user || userID || null;
+  $: isAdminOrModerator =
+    $Profile?.meta?.Role === 'admin' || $Profile?.meta?.Role === 'moderator';
+  $: canManageProfileArt = CurrentUser || isAdminOrModerator;
 
   // remove forbidden characters from username reactively
   $: if (hasSpecialCharacter(username)) {
@@ -92,155 +86,104 @@
     return CurrentUser;
   }
 
-  async function loadArtworks() {
-    if ($Profile.meta.Role === 'admin' || $Profile.meta.Role === 'moderator') {
-      dlog('$Profile.meta.Role: ', $Profile.meta.Role);
-      await ArtworksStore.loadArtworks(id);
-      store = ArtworksStore;
+  async function loadArtworks(targetId) {
+    const adminOrMod =
+      $Profile?.meta?.Role === 'admin' || $Profile?.meta?.Role === 'moderator';
+    if (adminOrMod) {
+      dlog('$Profile.meta.Role: ', $Profile?.meta?.Role);
+      await ArtworksStore.loadArtworks(targetId);
     } else {
-      await ArtworksStore.loadArtworks(id, 100);
-      store = ArtworksStore;
+      await ArtworksStore.loadArtworks(targetId, 100);
     }
-    loader = false;
-
-    columns = [
-
-      {
-        key: 'voorbeeld',
-        title: '',
-
-        renderComponent: {
-          component: ArtworkLoader,
-          props: {
-            artClickable: true,
-          },
-        },
-      },
-      // {
-      //   key: 'title',
-      //   title: '',
-      //   renderComponent: { component: NameEdit, props: { isCurrentUser } },
-      // },
-      {
-        key: 'post',
-        title: '',
-        renderComponent: {
-          component: PostSend,
-          props: {
-            isCurrentUser,
-          },
-        },
-      },
-      // {
-      //   key: 'Datum',
-      //   title: '',
-      //   value: (v) => {
-      //     const d = new Date(v.update_time);
-      //     eslint-disable-next-line max-len
-      //     return `${d.getHours()}:${d.getMinutes() < 10 ? '0' : ''}${d.getMinutes()} ${d.getDate() < 10 ? '0' : ''}${d.getDate()}/${d.getMonth() + 1}`;
-      //   },
-      //   sortable: true,
-      // },
-      {
-        key: true,
-        title: '',
-        class: 'iconWidth',
-        renderComponent: {
-          component: StatusComp,
-          props: {
-            store,
-            isCurrentUser,
-          },
-        },
-      },
-      {
-        key: 'Delete',
-        title: '',
-        renderComponent: {
-          component: DeleteComp,
-          props: {
-            store,
-            isCurrentUser,
-          },
-        },
-      },
-    ];
+    store = ArtworksStore;
   }
 
-  async function loadAvatars() {
-    if ($Profile.meta.Role === 'admin' || $Profile.meta.Role === 'moderator') {
-      await AvatarsStore.loadAvatars(id);
+  async function loadAvatars(targetId) {
+    const adminOrMod =
+      $Profile?.meta?.Role === 'admin' || $Profile?.meta?.Role === 'moderator';
+    if (adminOrMod) {
+      await AvatarsStore.loadAvatars(targetId);
     } else {
-      await AvatarsStore.loadAvatars(id, 100);
+      await AvatarsStore.loadAvatars(targetId, 100);
     }
-    loader = false;
   }
 
-  async function getUser() {
-    // we get the user NAME, AVATAR and HOME
-    // if display_name = '' or null then the user can set the NAME
+  async function getUser(requestedUserId, currentSessionUserId) {
+    const requestId = ++activeRequestId;
+    loader = true;
 
-    // TODO here we are getting user account again
-    // but we should have it in $Profile
-    if (!!params.user || !!userID) {
-      CurrentUser = false;
-      id = params.user || userID;
-      useraccount = await getAccount(id);
-      // username = useraccount.username;
-      avatar = useraccount.url; // convertImage(useraccount.avatar_url, 150);
+    // Reset previous user's state immediately so switching profiles never shows stale data
+    ArtworksStore.set([]);
+    useraccount = null;
+    avatar = '';
+    house = '';
+    username = '';
+    prevUserName = '';
+    usernameEditable = false;
+    usernameIsEditting = false;
+    store = ArtworksStore;
 
-      try {
-        house = await getObject(
-          'home',
-          $Profile.meta.Azc || 'GreenSquare',
-          $Profile.user_id,
-        );
-      } catch (err) {
-        dlog(err); // TypeError: failed to fetch
-      }
-      if (typeof house === 'object') {
-        house = await convertImage(house.value.url, '150', '150');
+    const viewingOtherUser =
+      Boolean(requestedUserId) && requestedUserId !== currentSessionUserId;
+    CurrentUser = !viewingOtherUser;
+    id = viewingOtherUser ? requestedUserId : currentSessionUserId;
+
+    try {
+      if (viewingOtherUser) {
+        useraccount = await getAccount(id);
+        if (requestId !== activeRequestId) return;
+
+        avatar = useraccount?.url || '';
+
+        const targetAzc =
+          useraccount?.meta?.Azc || useraccount?.meta?.azc || 'GreenSquare';
+        let houseObj = null;
+        try {
+          houseObj = await getObject('home', targetAzc, id);
+        } catch (err) {
+          dlog(err); // TypeError: failed to fetch
+        }
+        if (requestId !== activeRequestId) return;
+
+        if (houseObj?.value?.url) {
+          house = await convertImage(houseObj.value.url, '150', '150');
+        } else {
+          house = '';
+        }
+        if (requestId !== activeRequestId) return;
       } else {
-        house = '';
+        useraccount = await getAccount();
+        if (requestId !== activeRequestId) return;
       }
-      // TODO here we are getting user account again
-    // but we should have it in $Profile
-    } else {
-      CurrentUser = true;
-      id = $Session.user_id;
-      useraccount = await getAccount();
+
+      // Check if the user has a display_name; only the logged-in user can set their own display_name
+      if (useraccount?.display_name && useraccount.display_name !== '') {
+        usernameEditable = false;
+        username = useraccount.display_name;
+      } else {
+        usernameEditable = CurrentUser;
+        username = useraccount?.username || '';
+      }
+      // prevUserName to be able to cancel the edit of the username
+      prevUserName = username;
+
+      const tasks = [loadArtworks(id)];
+      if (CurrentUser) {
+        tasks.push(loadAvatars(id));
+      }
+      await Promise.all(tasks);
+    } catch (err) {
+      dlog('Error loading profile:', err);
+    } finally {
+      if (requestId === activeRequestId) {
+        loader = false;
+      }
     }
-
-    // we check if the user has a display_name
-    // if not, the user can set it. The user can only set the display_name once
-    if (useraccount.display_name && useraccount.display_name !== '') {
-      // the user has a display_name
-      usernameEditable = false;
-      username = useraccount.display_name;
-    } else {
-      // the user does not have a display_name
-      // we show username (userxx)
-      // the user can set the display_name
-      usernameEditable = true;
-      username = useraccount.username;
-      //
-      /*
-      The user can only change the name once
-      the admin can put the username is a changeable state by making the display_name ''
-
-      1. edit button
-      2. confirm button
-      3. cancel button
-
-      */
-    }
-    // prevUserName to be able to cancel the edit of the username
-    prevUserName = username;
-    loadArtworks();
-    loadAvatars();
   }
 
-  getUser();
+  $: if (sessionUserId) {
+    getUser(targetProfileId, sessionUserId);
+  }
 
   // loadArtworks();
 
@@ -262,25 +205,29 @@
         <br />
         <br />
         <!-- username that can be edited if it has not been set before -->
-        {#if usernameEditable && !usernameIsEditting}
+        {#if CurrentUser && usernameEditable && !usernameIsEditting}
         <!-- the username is editable: show pen icon on the right -->
           <div class="usernameEditable">
             <div class="userName">
               <h2>{username}</h2>
             </div>
-            <!-- <div class="icon"> -->
+            <button
+              type="button"
+              class="icon-button"
+              aria-label="Edit display name"
+              on:click="{() => {
+                usernameIsEditting = true;
+              }}"
+            >
               <img
                 alt="edit display name"
                 class="icon"
                 src="/assets/SHB/svg/AW-icon-pen.svg"
-                on:click="{() => {
-                  usernameIsEditting = true;
-                }}"
               />
-            <!-- </div> end div class='icon' -->
+            </button>
           </div> <!-- end div class='usernameEditable' -->
 
-          {:else if usernameEditable && usernameIsEditting}
+          {:else if CurrentUser && usernameEditable && usernameIsEditting}
           <!-- the pen icon is pressed: user can change display_name -->
           <div class="usernameEditable">
             <div class="userName">
@@ -288,28 +235,39 @@
               <input type="text" bind:value="{username}" />
             </div>
 
-            <!-- <div class="icon"> -->
-            <img
-              alt="save display name"
-              class="icon"
-              src="/assets/SHB/svg/AW-icon-check.svg"
+            <button
+              type="button"
+              class="icon-button"
+              aria-label="Save display name"
               on:click="{() => {
+                if (!CurrentUser) return;
                 setDisplayName(username);
                 usernameIsEditting = false;
                 usernameEditable = false;
               }}"
-            />
+            >
+              <img
+                alt="save display name"
+                class="icon"
+                src="/assets/SHB/svg/AW-icon-check.svg"
+              />
+            </button>
 
-            <img
-              alt="cancel edit display name"
-              class="icon"
-              src="/assets/SHB/svg/AW-icon-trash.svg"
+            <button
+              type="button"
+              class="icon-button"
+              aria-label="Cancel edit display name"
               on:click="{() => {
                 username = prevUserName;
                 usernameIsEditting = false;
               }}"
-            />
-            <!-- </div> end div class='icon' -->
+            >
+              <img
+                alt="cancel edit display name"
+                class="icon"
+                src="/assets/SHB/svg/AW-icon-trash.svg"
+              />
+            </button>
           </div> <!-- end div class='usernameEditable' -->
 
         {:else}
@@ -327,9 +285,13 @@
           <HomeSelector />
         {:else}
           <span class="splitter"></span>
-          <img src="{avatar}" alt="avatar" />
+          {#if avatar}
+            <img src="{avatar}" alt="avatar" />
+          {/if}
           <span class="splitter"></span>
-          <img src="{house}" alt="avatar" />
+          {#if house}
+            <img src="{house}" alt="house" />
+          {/if}
         {/if}
       </div>
 
@@ -337,7 +299,7 @@
       <div class="profilePage-bottom">
         <!-- Regular artworks -->
         <div class="artworks-container">
-          {#each filteredArt as artwork}
+          {#each filteredArt as artwork (`${artwork.collection}-${artwork.key}`)}
             <div class="artwork-row">
               <ArtworkLoader
                 row={artwork}
@@ -354,7 +316,7 @@
         </div>
 
         <!-- Deleted artworks -->
-        {#if CurrentUser && deletedArt.length}
+        {#if canManageProfileArt && deletedArt.length}
           <div class="trash-section">
             <img
               class="icon"
@@ -363,7 +325,7 @@
             />
             
             <div class="artworks-container deleted">
-              {#each deletedArt as artwork}
+              {#each deletedArt as artwork (`${artwork.collection}-${artwork.key}`)}
                 <div class="artwork-row">
                   <ArtworkLoader
                     row={artwork}
@@ -409,6 +371,16 @@
     float: left;
     margin-left: 0.3em;
     /* margin-top: 5px; */
+  }
+
+  .icon-button {
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
   }
 
   :global(.deletedTable tbody tr) {

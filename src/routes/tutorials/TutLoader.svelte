@@ -8,7 +8,7 @@
  *  TutLoader.svelte shows a tutorial if certain Achievements are not yet unlocked
  *
  */
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import Tap from './gestures/tap.svelte';
   import Swipe from './gestures/swipe.svelte';
 
@@ -17,94 +17,107 @@
   import { dlog } from '../../helpers/debugLog';
 
   let current = 0;
-  const hide = [];
   let sequence = [];
-  hide[0] = false;
 
-  Tutorial.subscribe((value) => {
-    if (value) {
+  const unsubscribeTutorial = Tutorial.subscribe((value) => {
+    if (value && value.length > 0) {
       sequence = value;
-      // dlog('sequence', sequence);
+      current = 0;
+    } else {
+      sequence = [];
+      current = 0;
     }
   });
 
+  function advanceStep() {
+    current += 1;
+    while (current < sequence.length && sequence[current]?.type === 'achievement') {
+      Achievements.create(sequence[current].name, {});
+      current += 1;
+    }
+    if (current >= sequence.length) {
+      Tutorial.set([]);
+    }
+  }
 
-onMount(() => {
-  Achievements.get()
-    .then((result) => {
-      dlog('achievements result', result);
+  let firstLoginTimer;
+  let onboardTimer;
 
-      document.body.addEventListener('click', () => {
-        if (hide[current] && hide.length > current) {
-          current++;
-          hide[current] = false;
-          if (sequence[current]?.type === 'achievement') {
-            Achievements.create(sequence[current].name, {});
-          }
+  onMount(() => {
+    Achievements.get()
+      .then((result) => {
+        dlog('achievements result', result);
+
+        if ($CurrentApp === 'game') {
+          firstLoginTimer = setTimeout(() => {
+            if (!Achievements.find('firstLogin')) {
+              Achievements.create('firstLogin', {});
+            }
+          }, 1500);
+
+          onboardTimer = setTimeout(() => {
+            dlog('current loaded', $Achievements);
+            if (!Achievements.find('onboardMove')) {
+              $Tutorial = [
+                {
+                  type: 'swipe',
+                  direction: 'right',
+                  element: 'phaserId',
+                  posX: window.innerWidth / 2,
+                  posY: window.innerHeight / 2 - 100,
+                  delay: 500,
+                },
+                {
+                  type: 'tap',
+                  doubleTap: true,
+                  element: 'phaserId',
+                  posX: window.innerWidth / 2 - 150,
+                  posY: window.innerHeight / 2 - 200,
+                  delay: 500,
+                },
+                { type: 'achievement', name: 'onboardMove' },
+              ];
+            }
+          }, 4000);
         }
+      })
+      .catch((error) => {
+        dlog('Error:', error);
       });
+  });
 
-      if ($CurrentApp === 'game') {
-        setTimeout(() => {
-          if (!Achievements.find('firstLogin')) {
-            Achievements.create('firstLogin', {});
-          }
-        }, 1500);
+  onDestroy(() => {
+    unsubscribeTutorial();
+    clearTimeout(firstLoginTimer);
+    clearTimeout(onboardTimer);
+  });
 
-        setTimeout(() => {
-          dlog('current loaded', $Achievements);
-          if (!Achievements.find('onboardMove')) {
-            $Tutorial = [
-              {
-                type: 'swipe',
-                direction: 'right',
-                element: 'phaserId',
-                posX: window.innerWidth / 2,
-                posY: window.innerHeight / 2 - 100,
-                delay: 500,
-              },
-              {
-                type: 'tap',
-                doubleTap: true,
-                element: 'phaserId',
-                posX: window.innerWidth / 2 - 150,
-                posY: window.innerHeight / 2 - 200,
-                delay: 1000,
-              },
-              { type: 'achievement', name: 'onboardMove' },
-            ];
-          }
-        }, 4000);
-      }
-    })
-    .catch((error) => {
-      dlog('Error:', error);
-    });
-});
-
+  $: activeStep = sequence[current];
 </script>
 
-{#each sequence as seq, i}
-  {#if !hide[i]}
-    {#if seq.type === 'tap'}
+{#if activeStep}
+  {#if activeStep.type === 'tap'}
+    {#key current}
       <Tap
-        num="{i}"
-        element="{seq.element}"
-        doubleTap="{seq.doubleTap}"
-        posY="{seq.posY}"
-        posX="{seq.posX}"
-        delay="{seq.delay}"
-        bind:hide="{hide[i]}"
+        num="{current}"
+        element="{activeStep.element}"
+        doubleTap="{activeStep.doubleTap}"
+        posY="{activeStep.posY}"
+        posX="{activeStep.posX}"
+        delay="{activeStep.delay}"
+        on:complete="{advanceStep}"
       />
-    {:else if seq.type === 'swipe'}
+    {/key}
+  {:else if activeStep.type === 'swipe'}
+    {#key current}
       <Swipe
-        element="{seq.element}"
-        direction="{seq.direction}"
-        posY="{seq.posY}"
-        posX="{seq.posX}"
-        delay="{seq.delay}"
-        bind:hide="{hide[i]}"
+        element="{activeStep.element}"
+        direction="{activeStep.direction}"
+        posY="{activeStep.posY}"
+        posX="{activeStep.posX}"
+        delay="{activeStep.delay}"
+        on:complete="{advanceStep}"
       />
-    {/if}
+    {/key}
   {/if}
-{/each}
+{/if}

@@ -111,6 +111,10 @@ export async function restoreSession() {
   }
 }
 
+function isPublicPermission(pub) {
+  return pub === true || pub === PERMISSION_READ_PUBLIC;
+}
+
 export async function uploadImage(
   name,
   type,
@@ -126,14 +130,8 @@ export async function uploadImage(
     version,
   );
   const value = { url: jpegLocation, version, displayname: displayName };
-  const pub = status || status === PERMISSION_READ_PUBLIC;
+  const pub = isPublicPermission(status);
   dlog('status: ', status);
-  // FIXME: Why are we converting between 2/1 pub status and booleans?
-  // if (status || status === 2) {
-  //   pub = true;
-  // } else {
-  //   pub = false;
-  // }
 
   await fetch(jpegURL, {
     method: 'PUT',
@@ -156,23 +154,46 @@ export async function sessionCheck() {
   // dlog('sessionCheck result', response);
 }
 
-export async function updateTitle(collection, key, name, userID) {
+export async function updateTitle(
+  collection,
+  key,
+  name,
+  userID,
+  existingObject,
+) {
   const session = get(Session);
-  const profile = get(Profile);
   const uid = userID || session.user_id;
-  const Object = await getObject(collection, key, uid);
-  Object.value.displayname = name;
-  if (profile.meta.Role === 'admin' || profile.meta.Role === 'moderator') {
-    await updateObject(
-      collection,
-      key,
-      Object.value,
-      Object.permission_read,
-      userID,
-    );
-  } else {
-    await updateObject(collection, key, Object.value, Object.permission_read);
+  const isOtherUser = Boolean(uid && uid !== session.user_id);
+
+  let targetObject = existingObject;
+  if (!targetObject || !targetObject.value) {
+    targetObject = await getObject(collection, key, uid);
+    if (!targetObject && isOtherUser) {
+      const allObjects = await listAllObjects(collection, uid);
+      if (Array.isArray(allObjects)) {
+        targetObject = allObjects.find((obj) => obj.key === key);
+      }
+    }
   }
+
+  if (!targetObject || !targetObject.value) {
+    const message = `Object not found: ${collection}/${key}`;
+    Error.set(message);
+    return Promise.reject(message);
+  }
+
+  const updatedValue = {
+    ...targetObject.value,
+    displayname: name,
+  };
+  delete updatedValue.previewUrl;
+
+  const isPublic = isPublicPermission(targetObject.permission_read);
+
+  if (isOtherUser) {
+    return updateObjectAdmin(uid, collection, key, updatedValue, isPublic);
+  }
+  return updateObject(collection, key, updatedValue, isPublic);
 }
 
 export function getDateAndTimeFormatted() {
@@ -222,9 +243,19 @@ export async function uploadHouse(data) {
   return value.url;
 }
 
-export async function getUploadURL(type, name, filetype, version) {
-  const filename = `${version}_${name}.${filetype}`;
+export async function getUploadURL(
+  type,
+  name,
+  filetype,
+  version = 0,
+  targetUserId = null,
+) {
+  const safeVersion = version ?? 0;
+  const filename = `${safeVersion}_${name}.${filetype}`;
   const payload = { type, filename };
+  if (targetUserId) {
+    payload.userId = targetUserId;
+  }
   const session = get(Session);
   const rpcid = 'upload_file';
   const fileurl = await client.rpc(session, rpcid, payload);
@@ -233,24 +264,21 @@ export async function getUploadURL(type, name, filetype, version) {
 }
 
 /** Update a user object on server
- * @param {string} type   Catagory of data (Nakama: collection)
- * @param {string} name   Unique ID of object (Nakama: key)
- * @param {any} value     Value (object or string)
- * @param {boolean} pub   Public read permission
- * @param {string} userID User ID
+ * @param {string} type          Category of data (Nakama: collection)
+ * @param {string} name          Unique ID of object (Nakama: key)
+ * @param {any} value            Value (object or string)
+ * @param {boolean|number} pub   Public read permission (boolean or PERMISSION_READ_* constant)
  */
 export async function updateObject(type, name, value, pub) {
   Success.set(null);
 
   const session = get(Session);
 
-  // if user is admin/moderator and userID
-
   // "2" refers to Public Read permission
-  // "1" refers to Owner Write permission
-  const permission = pub ? PERMISSION_READ_PUBLIC : PERMISSION_READ_PRIVATE;
-
-  // Value to store
+  // "1" refers to Owner Read permission
+  const permission = isPublicPermission(pub)
+    ? PERMISSION_READ_PUBLIC
+    : PERMISSION_READ_PRIVATE;
 
   const object = {
     collection: type,
@@ -258,7 +286,7 @@ export async function updateObject(type, name, value, pub) {
     value,
     permission_read: permission,
   };
-  client.writeStorageObjects(session, [object]);
+  await client.writeStorageObjects(session, [object]);
   // console.info('Stored objects: %o', objectIDs);
   Success.set(true);
 
@@ -445,6 +473,9 @@ export async function setHome(Home_url) {
   // eslint-disable-next-line prefer-const
   let value = !object ? {} : object.value;
 
+  if (!Number.isFinite(Number(value.posX))) value.posX = 0;
+  if (!Number.isFinite(Number(value.posY))) value.posY = 0;
+
   value.url = Home_url;
   // get object
   // dlog('value', value);
@@ -621,11 +652,11 @@ export async function deleteObject(collection, key) {
 }
 
 /** Update a Nakama object
- * @param {string} id     User ID
- * @param {string} type   Catagory of data (Nakama: collection)
- * @param {string} name   Unique ID of object (Nakama: key)
- * @param {any} value     Value (object or string)
- * @param {number} pub    Permissions (read/write)
+ * @param {string} id            User ID
+ * @param {string} type          Category of data (Nakama: collection)
+ * @param {string} name          Unique ID of object (Nakama: key)
+ * @param {any} value            Value (object or string)
+ * @param {boolean|number} pub   Public read permission (boolean or PERMISSION_READ_* constant)
  */
 export async function updateObjectAdmin(id, type, name, value, pub) {
   const session = get(Session);
@@ -635,7 +666,7 @@ export async function updateObjectAdmin(id, type, name, value, pub) {
     type,
     name,
     value,
-    pub,
+    pub: isPublicPermission(pub),
   };
 
   const rpcid = 'create_object_admin';
@@ -669,6 +700,7 @@ export async function deleteObjectAdmin(id, type, name) {
 // width = "64"
 // format = "png"
 export async function convertImage(path, height, width, format) {
+  if (!path) return '';
   const session = get(Session);
 
   const payloadHeight =
@@ -742,9 +774,19 @@ export async function resetPasswordAdmin(id, email, password) {
     password,
   };
   const rpcid = 'reset_password_admin';
-  const response = await client.rpc(session, rpcid, payload);
-  if (response.status === 'failed') Error.set("couldn't set password");
-  Success.set(true);
+  try {
+    const response = await client.rpc(session, rpcid, payload);
+    if (response?.payload?.status !== 'succes') {
+      Error.set("couldn't set password");
+      return response?.payload;
+    }
+    Success.set(true);
+    return response.payload;
+  } catch (err) {
+    dlog('resetPasswordAdmin failed', err);
+    Error.set("couldn't set password");
+    return { status: 'failed' };
+  }
 }
 
 export async function getAllHouses(location, user_id) {

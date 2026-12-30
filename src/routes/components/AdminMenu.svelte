@@ -1,5 +1,6 @@
 <script>
   import { fly } from 'svelte/transition';
+  import { location, push } from 'svelte-spa-router';
   import { locale, locales, init, addMessages, _ } from 'svelte-i18n';
   import { logout } from '../../helpers/nakamaHelpers';
   import { Session, Profile } from '../../session';
@@ -10,6 +11,8 @@
   import ar from '../../language/ar/ar.json';
 
   let adminMenuToggle = false;
+  let navEl;
+  let lastLocation = $location;
 
   addMessages('NL', nl);
   addMessages('EN', en);
@@ -21,11 +24,27 @@
     // initialLocale: getLocaleFromNavigator(),
   });
 
-  let role;
-  if ($Profile == null) {
-    role = null;
-  } else if ('meta' in $Profile) {
-    role = $Profile.meta.Role;
+  $: role = $Profile?.meta?.Role ?? null;
+
+  $: if ($location !== lastLocation) {
+    lastLocation = $location;
+    adminMenuToggle = false;
+  }
+
+  function closeMenu() {
+    adminMenuToggle = false;
+  }
+
+  function handleKeydown(event) {
+    if (event.key === 'Escape' && adminMenuToggle) {
+      adminMenuToggle = false;
+    }
+  }
+
+  function handleWindowClick(event) {
+    if (adminMenuToggle && navEl && !navEl.contains(event.target)) {
+      adminMenuToggle = false;
+    }
   }
 
   let transition = { y: 200, duration: 500 };
@@ -34,7 +53,9 @@
   }
 </script>
 
-<nav>
+<svelte:window on:keydown={handleKeydown} on:click={handleWindowClick} />
+
+<nav bind:this={navEl}>
   {#if adminMenuToggle}
     <div class="menucontainer" transition:fly="{transition}">
       <div class="nav">
@@ -45,37 +66,35 @@
         </select>
         <div class="userInfo">
           <ul class="menu">
-            <li><a href="/#/">{$_('nav.game')}</a></li>
-            {#if !!$Profile && 'meta' in $Profile && $Profile.meta.Role === 'admin'}
-              <li><a href="/#/admin">{$_('role.admin')}</a></li>
-              <li><a href="/#/moderator">{$_('role.moderator')}</a></li>
-              <li><a href="/#/debug">Debug page</a></li>
-              <li><a href="/#/upload">{$_('nav.upload')}</a></li>
-            {:else if !!$Profile && 'meta' in $Profile && $Profile.meta.Role === 'moderator'}
-              <li><a href="/#/moderator">{$_('role.moderator')}</a></li>
-              <li><a href="/#/upload">{$_('role.upload')}</a></li>
+            <li><a href="/#/" on:click={closeMenu}>{$_('nav.game')}</a></li>
+            {#if role === 'admin'}
+              <li><a href="/#/admin" on:click={closeMenu}>{$_('role.admin')}</a></li>
+              <li><a href="/#/moderator" on:click={closeMenu}>{$_('role.moderator')}</a></li>
+              <li><a href="/#/debug" on:click={closeMenu}>Debug page</a></li>
+              <li><a href="/#/upload" on:click={closeMenu}>{$_('nav.upload')}</a></li>
+            {:else if role === 'moderator'}
+              <li><a href="/#/moderator" on:click={closeMenu}>{$_('role.moderator')}</a></li>
+              <li><a href="/#/upload" on:click={closeMenu}>{$_('nav.upload')}</a></li>
             {/if}
           </ul>
           {#if $Session == null}
-            <button onclick="location.href='/#/login'">{$_('nav.login')}</button>
+            <button on:click={() => { closeMenu(); push('/login'); }}>{$_('nav.login')}</button>
           {:else}
-            <a href="/#/profile">{$Session.username}</a>
-            <button on:click="{logout}">{$_('nav.logout')}</button>
+            <a href="/#/profile" on:click={closeMenu}>{$Session.username}</a>
+            <button on:click={() => { closeMenu(); logout(); }}>{$_('nav.logout')}</button>
           {/if}
         </div>
       </div>
         <button
-          on:click="{() => {
-            adminMenuToggle = false;
-          }}"
+          on:click={closeMenu}
           class="close-button"
           aria-label="Close menu">
           <img src="/assets/SHB/svg/AW-icon-cross.svg" alt="close admin menu" class="icon" />
         </button>
     </div>
-  {:else if !!$Profile && 'meta' in $Profile && ($Profile.meta.Role === 'admin' || $Profile.meta.Role === 'moderator')}
+  {:else if role === 'admin' || role === 'moderator'}
     <button
-      on:click="{() => {
+      on:click|stopPropagation="{() => {
         adminMenuToggle = true;
       }}"
       class="open-button"
@@ -116,8 +135,9 @@
     width: 50px;
     height: 50px;
     border-radius: 50%;
-    margin-right: 10px;
+    margin: 0 10px;
     box-shadow: 4px 4px #7300eb;
+    pointer-events: all;
   }
 
   .close-button {
@@ -128,7 +148,7 @@
     border-radius: 45% 0 0 45%;
     background-color: white;
     box-shadow: -4px 4px #7300eb;
-    color: 7300eb;
+    color: #7300eb;
   }
 
   ul {
@@ -156,7 +176,7 @@
   @media screen and (min-width: 600px) {
     nav {
       position: fixed;
-      top: 0;
+      top: 72px;
       right: 0px;
       z-index: 5;
     }
@@ -165,15 +185,16 @@
       background-color: white;
       box-shadow: -5px 0px #7300eb;
       padding: 25px;
-      height: 100vh;
+      height: calc(100vh - 72px);
       float: right;
     }
   }
 
-  @media screen and (max-width: 600px) {
+  @media screen and (max-width: 599px) {
     nav {
       position: fixed;
-      top: 0;
+      top: 72px;
+      left: 0;
       z-index: 5;
       width: 100vw;
       pointer-events: none;
@@ -183,18 +204,6 @@
       background-color: white;
       box-shadow: 0px -4px #7300eb;
       padding: 25px;
-    }
-
-    .closeicon {
-      cursor: pointer;
-      padding: 10px 15px;
-      margin: 10px -1px 0 0;
-      border-radius: 45% 45% 0 0;
-      background-color: white;
-      box-shadow: -4px -2px #7300eb;
-      position: absolute;
-      top: 10px;
-      right: 0;
     }
   }
 

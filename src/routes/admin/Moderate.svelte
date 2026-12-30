@@ -1,52 +1,184 @@
 <script>
-  import { _ } from 'svelte-i18n';
+  import { onDestroy } from 'svelte';
   import { push } from 'svelte-spa-router';
-  import { PERMISSION_READ_PUBLIC } from '../../constants';
+  import {
+    PERMISSION_READ_PUBLIC,
+    STOPMOTION_FPS,
+    STOPMOTION_MAX_FRAMES,
+  } from '../../constants';
   import {
     convertImage,
+    getFile,
     listAllObjects,
     deleteObjectAdmin,
     updateObjectAdmin,
   } from '../../helpers/nakamaHelpers';
-  import { Profile } from '../../session';
+  import { Profile, Error as ErrorStore } from '../../session';
   import StatusComp from '../components/StatusBox.svelte';
   import DeleteComp from '../components/DeleteButton.svelte';
   import DownloadComp from '../components/DownloadButton.svelte';
   import NameEdit from '../components/NameEdit.svelte';
+  import ModalDialog from '../components/ModalDialog.svelte';
 
-  // const APPS = ['drawing', 'stopmotion', 'avatar', 'house'];
+  const APP_TABS = [
+    { id: 'drawing', label: 'Drawing' },
+    { id: 'stopmotion', label: 'Stopmotion' },
+    { id: 'animalchallenge', label: 'Animal Challenge' },
+    { id: 'flowerchallenge', label: 'Flower Challenge' },
+    { id: 'avatar', label: 'Avatar' },
+    { id: 'house', label: 'House' },
+  ];
+
+  const TYPE_ICONS = {
+    drawing: {
+      src: 'assets/SHB/svg/AW-icon-square-drawing.svg',
+      alt: 'Drawing',
+    },
+    stopmotion: {
+      src: 'assets/SHB/svg/AW-icon-square-animation.svg',
+      alt: 'Stopmotion',
+    },
+    animalchallenge: {
+      src: 'assets/svg/apps/animalChallenge-icon.svg',
+      alt: 'Animal Challenge',
+    },
+    flowerchallenge: {
+      src: 'assets/svg/apps/flowerChallenge-icon.svg',
+      alt: 'Flower Challenge',
+    },
+    avatar: {
+      src: 'assets/svg/apps/avatar2-square-app.svg',
+      alt: 'Avatar',
+    },
+    house: {
+      src: 'assets/svg/apps/house-square-app.svg',
+      alt: 'House',
+    },
+    audio: {
+      src: 'assets/SHB/svg/AW-icon-square-music.svg',
+      alt: 'Audio',
+    },
+    video: {
+      src: 'assets/SHB/svg/AW-icon-play.svg',
+      alt: 'Video',
+    },
+  };
 
   let SelectedApp = 'drawing';
-  let cursor;
-  let history = [];
+  let nextCursor;
+  let cursorHistory = [undefined];
+  let activeRequestId = 0;
   const limit = 50;
 
-  let useraccount;
+  $: canGoBack = cursorHistory.length > 1;
+  $: canGoNext = nextCursor !== undefined;
 
-  const drawingIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-square-drawing.svg" />';
-  const stopMotionIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-square-animation.svg" />';
-  const AudioIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-square-music.svg.svg" />';
-  const videoIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-play.svg" />';
+  let art = [];
+  let trash = [];
+  let CurrentUser;
 
-    let user = '',
-    role = 'admin',
-    avatar_url = '',
-    house_url = '',
-    azc = '',
-    id = null,
-    art = [],
-    drawings = [],
-    stopMotion = [],
-    video = [],
-    audio = [],
-    trash = [],
-    picture = [],
-    CurrentUser,
-    backActive;
+  // Bulk selection & confirmation state
+  let selectedArtIds = new Set();
+  let selectedTrashIds = new Set();
+  let bulkAction = null; // 'trash' | 'delete' | 'restore'
+  let showBulkModal = false;
+  let isBulkProcessing = false;
+
+  function rowId(item) {
+    return `${item.user_id}:${item.collection}:${item.key}`;
+  }
+
+  $: selectedArtRows = art.filter((item) => selectedArtIds.has(rowId(item)));
+  $: selectedTrashRows = trash.filter((item) =>
+    selectedTrashIds.has(rowId(item)),
+  );
+  $: allArtSelected = art.length > 0 && selectedArtRows.length === art.length;
+  $: someArtSelected = selectedArtRows.length > 0 && !allArtSelected;
+  $: allTrashSelected =
+    trash.length > 0 && selectedTrashRows.length === trash.length;
+  $: someTrashSelected = selectedTrashRows.length > 0 && !allTrashSelected;
+  $: bulkTargetRows =
+    bulkAction === 'trash' ? selectedArtRows : selectedTrashRows;
+
+  function toggleArtSelection(item) {
+    const id = rowId(item);
+    const next = new Set(selectedArtIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedArtIds = next;
+  }
+
+  function toggleAllArt() {
+    if (allArtSelected) {
+      selectedArtIds = new Set();
+    } else {
+      selectedArtIds = new Set(art.map((item) => rowId(item)));
+    }
+  }
+
+  function toggleTrashSelection(item) {
+    const id = rowId(item);
+    const next = new Set(selectedTrashIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectedTrashIds = next;
+  }
+
+  function toggleAllTrash() {
+    if (allTrashSelected) {
+      selectedTrashIds = new Set();
+    } else {
+      selectedTrashIds = new Set(trash.map((item) => rowId(item)));
+    }
+  }
+
+  function openBulkModal(action) {
+    if (isBulkProcessing) return;
+    bulkAction = action;
+    showBulkModal = true;
+  }
+
+  async function executeBulkAction() {
+    if (isBulkProcessing || !bulkAction) return;
+    const rowsToProcess = [...bulkTargetRows];
+    if (rowsToProcess.length === 0) {
+      showBulkModal = false;
+      return;
+    }
+
+    isBulkProcessing = true;
+    showBulkModal = false;
+    try {
+      if (bulkAction === 'trash') {
+        await Promise.all(rowsToProcess.map((row) => moveToTrash(row)));
+        selectedArtIds = new Set();
+      } else if (bulkAction === 'delete') {
+        await Promise.all(rowsToProcess.map((row) => removeFromTrash(row)));
+        selectedTrashIds = new Set();
+      } else if (bulkAction === 'restore') {
+        await Promise.all(rowsToProcess.map((row) => moveToArt(row)));
+        selectedTrashIds = new Set();
+      }
+    } finally {
+      isBulkProcessing = false;
+      bulkAction = null;
+    }
+  }
+
+  // Lightbox / full-size inspection state
+  let inspectedItem = null;
+  let inspectedImageUrl = '';
+  let inspectedLoading = false;
+  let inspectedImageLoaded = false;
+  let inspectedError = '';
+  let lightboxRequestId = 0;
+
+  // Stop-motion playback state for lightbox
+  let isMultiFrame = false;
+  let frameCount = 1;
+  let currentFrame = 0;
+  let isPlaying = true;
+  let playbackTimer = null;
 
   const columns = [
     'Type',
@@ -56,7 +188,7 @@
     'Username',
     'Status',
     'Download',
-    'Delete'
+    'Delete',
   ];
 
   function formatDate(timestamp) {
@@ -69,70 +201,238 @@
   }
 
   function getTypeIcon(collection) {
-    switch(collection) {
-      case 'drawing': return drawingIcon;
-      case 'stopmotion': return stopMotionIcon;
-      case 'audio': return AudioIcon;
-      case 'video': return videoIcon;
-      default: return '';
-    }
+    return TYPE_ICONS[collection] || null;
   }
 
-  function removeFromTrash(row) {
-    deleteObjectAdmin(row.user_id, row.collection, row.key);
-    const { key } = row;
-
-    for (let i = 0; i < trash.length; i++) {
-      if (!!trash[i] && trash[i].key === key) {
-        delete trash[i];
-        i = trash.length;
-        trash = trash;
-      }
-    }
-  }
-
-  function moveToTrash(row) {
-    const { key } = row;
-    const { value } = row;
-    value.status = 'trash';
-    updateObjectAdmin(
-      row.user_id,
-      row.collection,
-      row.key,
-      value,
-      row.permission_read,
+  function isMultiFrameCollection(collection) {
+    return (
+      collection === 'stopmotion' ||
+      collection === 'animalchallenge' ||
+      collection === 'avatar'
     );
+  }
 
-    for (let i = 0; i < art.length; i++) {
-      if (!!art[i] && art[i].key === key) {
-        trash.push(art[i]);
-        art.splice(i, 1);
-        i = art.length;
-        trash = trash;
-        art = art;
+  function stopPlayback() {
+    if (playbackTimer !== null) {
+      clearInterval(playbackTimer);
+      playbackTimer = null;
+    }
+  }
+
+  function startPlayback() {
+    stopPlayback();
+    if (!isMultiFrame || frameCount <= 1) return;
+    isPlaying = true;
+    playbackTimer = setInterval(() => {
+      currentFrame = (currentFrame + 1) % frameCount;
+    }, 1000 / STOPMOTION_FPS);
+  }
+
+  function togglePlayback() {
+    if (!isMultiFrame || frameCount <= 1) return;
+    if (isPlaying) {
+      isPlaying = false;
+      stopPlayback();
+    } else {
+      startPlayback();
+    }
+  }
+
+  function stepFrame(delta) {
+    if (!isMultiFrame || frameCount <= 1) return;
+    isPlaying = false;
+    stopPlayback();
+    currentFrame = (currentFrame + delta + frameCount) % frameCount;
+  }
+
+  function closeLightbox() {
+    lightboxRequestId += 1;
+    stopPlayback();
+    inspectedItem = null;
+    inspectedImageUrl = '';
+    inspectedLoading = false;
+    inspectedImageLoaded = false;
+    inspectedError = '';
+    isMultiFrame = false;
+    frameCount = 1;
+    currentFrame = 0;
+    isPlaying = true;
+  }
+
+  async function openLightbox(item) {
+    stopPlayback();
+    const reqId = ++lightboxRequestId;
+    inspectedItem = item;
+    inspectedImageUrl = '';
+    inspectedLoading = true;
+    inspectedImageLoaded = false;
+    inspectedError = '';
+    isMultiFrame = false;
+    frameCount = 1;
+    currentFrame = 0;
+    isPlaying = true;
+
+    try {
+      let url = '';
+      if (item?.value?.url) {
+        url = await convertImage(
+          item.value.url,
+          512,
+          512 * STOPMOTION_MAX_FRAMES,
+          'png',
+        );
+        if (!url) {
+          url = await getFile(item.value.url);
+        }
+      }
+      if (reqId !== lightboxRequestId) return;
+      if (url) {
+        inspectedImageUrl = url;
+      } else {
+        inspectedError = 'Failed to load full-size artwork.';
+      }
+    } catch (err) {
+      if (reqId !== lightboxRequestId) return;
+      inspectedError =
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to load full-size artwork.';
+    } finally {
+      if (reqId === lightboxRequestId) {
+        inspectedLoading = false;
       }
     }
   }
 
-  function moveToArt(row) {
-    const { key } = row;
-    const { value } = row;
-    value.status = '';
-    updateObjectAdmin(
-      row.user_id,
-      row.collection,
-      row.key,
-      value,
-      row.permission_read,
+  function handleLightboxImageLoad(event) {
+    const img = event.currentTarget;
+    inspectedImageLoaded = true;
+    if (
+      img.naturalHeight > 0 &&
+      img.naturalWidth > img.naturalHeight &&
+      Math.floor(img.naturalWidth / img.naturalHeight) >= 2
+    ) {
+      isMultiFrame = true;
+      frameCount = Math.max(2, Math.round(img.naturalWidth / img.naturalHeight));
+      currentFrame = 0;
+      startPlayback();
+    } else {
+      isMultiFrame = false;
+      frameCount = 1;
+      currentFrame = 0;
+      stopPlayback();
+    }
+  }
+
+  function handleLightboxImageError() {
+    inspectedImageLoaded = false;
+    inspectedError = 'Failed to render artwork image.';
+    stopPlayback();
+  }
+
+  function handleWindowKeydown(event) {
+    if (!inspectedItem) return;
+    if (event.key === 'Escape') {
+      closeLightbox();
+    } else if (isMultiFrame && event.key === 'ArrowRight') {
+      event.preventDefault();
+      stepFrame(1);
+    } else if (isMultiFrame && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      stepFrame(-1);
+    }
+  }
+
+  onDestroy(() => {
+    stopPlayback();
+  });
+
+  function isSameRow(item, row) {
+    return (
+      Boolean(item) &&
+      item.key === row.key &&
+      item.user_id === row.user_id &&
+      item.collection === row.collection
     );
-    for (let i = 0; i < trash.length; i++) {
-      if (!!trash[i] && trash[i].key == key) {
-        art.push(trash[i]);
-        delete trash[i];
-        i = trash.length;
-        trash = trash;
-        art = art;
+  }
+
+  async function removeFromTrash(row) {
+    try {
+      await deleteObjectAdmin(row.user_id, row.collection, row.key);
+      trash = trash.filter((item) => item && !isSameRow(item, row));
+      if (selectedTrashIds.has(rowId(row))) {
+        const next = new Set(selectedTrashIds);
+        next.delete(rowId(row));
+        selectedTrashIds = next;
       }
+    } catch (err) {
+      ErrorStore.set(
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to delete artwork',
+      );
+    }
+  }
+
+  async function moveToTrash(row) {
+    const updatedValue = { ...row.value, status: 'trash' };
+    delete updatedValue.previewUrl;
+    try {
+      const result = await updateObjectAdmin(
+        row.user_id,
+        row.collection,
+        row.key,
+        updatedValue,
+        row.permission_read,
+      );
+      if (!result || result.status !== 'succes') {
+        return;
+      }
+      const updatedRow = { ...row, value: updatedValue };
+      art = art.filter((item) => item && !isSameRow(item, row));
+      trash = [...trash.filter(Boolean), updatedRow];
+      if (selectedArtIds.has(rowId(row))) {
+        const next = new Set(selectedArtIds);
+        next.delete(rowId(row));
+        selectedArtIds = next;
+      }
+    } catch (err) {
+      ErrorStore.set(
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to move artwork to trash',
+      );
+    }
+  }
+
+  async function moveToArt(row) {
+    const updatedValue = { ...row.value, status: '' };
+    delete updatedValue.previewUrl;
+    try {
+      const result = await updateObjectAdmin(
+        row.user_id,
+        row.collection,
+        row.key,
+        updatedValue,
+        row.permission_read,
+      );
+      if (!result || result.status !== 'succes') {
+        return;
+      }
+      const updatedRow = { ...row, value: updatedValue };
+      trash = trash.filter((item) => item && !isSameRow(item, row));
+      art = [...art.filter(Boolean), updatedRow];
+      if (selectedTrashIds.has(rowId(row))) {
+        const next = new Set(selectedTrashIds);
+        next.delete(rowId(row));
+        selectedTrashIds = next;
+      }
+    } catch (err) {
+      ErrorStore.set(
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to restore artwork',
+      );
     }
   }
 
@@ -141,131 +441,216 @@
   }
 
   async function getArt(move) {
-    console.log('getArt start')
-    console.log("cursor: ", cursor) // undefined at this point
-    console.log("limit: ", limit) // 50
-    art = [];
-    trash = [];
-    if (move == 'back') {
-      history.pop();
-      cursor = history[history.length - 1];
+    if (move === 'back') {
+      if (cursorHistory.length <= 1) return;
+      cursorHistory = cursorHistory.slice(0, -1);
+    } else if (move === 'next') {
+      if (nextCursor === undefined) return;
+      cursorHistory = [...cursorHistory, nextCursor];
     }
 
-    //  let objects = await listObjects(SelectedApp, null, limit, cursor)
-    const objects = await listAllObjects(SelectedApp, undefined, limit, cursor);
+    const requestId = ++activeRequestId;
+    const requestCursor = cursorHistory[cursorHistory.length - 1];
+    nextCursor = undefined;
+    art = [];
+    trash = [];
+    selectedArtIds = new Set();
+    selectedTrashIds = new Set();
 
-    console.log('objects: ', objects)
-    if (move == 'next') {
-      if (Array.isArray(objects) && objects.length >= limit - 1) {
-        cursor = objects[limit - 1].update_time;
-        console.log('cursor: ', cursor)
-        history.push(cursor);
+    let objects;
+    try {
+      objects = await listAllObjects(
+        SelectedApp,
+        undefined,
+        limit,
+        requestCursor,
+      );
+    } catch (err) {
+      if (requestId !== activeRequestId) return;
+      ErrorStore.set(
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to load artworks',
+      );
+      return;
+    }
+
+    if (requestId !== activeRequestId) return;
+
+    const nextPageCursor =
+      Array.isArray(objects) && objects.length >= limit
+        ? objects[objects.length - 1]?.update_time
+        : undefined;
+
+    if (!Array.isArray(objects)) {
+      nextCursor = nextPageCursor;
+      return;
+    }
+
+    const processed = await Promise.all(
+      objects.map(async (item) => {
+        if (item.value?.json) item.url = item.value.json.split('.')[0];
+        if (item.value?.url) item.url = item.value.url.split('.')[0];
+        item.permission_read = item.permission_read === PERMISSION_READ_PUBLIC;
+        try {
+          if (isMultiFrameCollection(item.collection)) {
+            item.previewUrl = await convertImage(
+              item.value?.url,
+              64,
+              64 * STOPMOTION_MAX_FRAMES,
+              'png',
+            );
+          } else {
+            item.previewUrl = await convertImage(item.value?.url, '64', '64');
+          }
+        } catch {
+          item.previewUrl = '';
+        }
+        return item;
+      }),
+    );
+
+    if (requestId !== activeRequestId) return;
+
+    const nextArt = [];
+    const nextTrash = [];
+    for (const item of processed) {
+      if (item.value?.status === 'trash') {
+        nextTrash.push(item);
       } else {
-        cursor = undefined;
+        nextArt.push(item);
       }
     }
 
-    if (Array.isArray(objects)) {
-      objects.forEach(async (item, index) => {
-        if (item.value.json) item.url = item.value.json.split('.')[0];
-        if (item.value.url) item.url = item.value.url.split('.')[0];
-        item.permission_read = item.permission_read === PERMISSION_READ_PUBLIC;
-        item.value.previewUrl = await convertImage(item.value.url, '64', '64');
-  
-        if (item.value.status === 'trash') {
-          trash = [...trash, item];
-        } else {
-          art = [...art, item];
-        }
-      });
-      // });
-    }
-
-    backActive = history.length <= 1;
+    art = nextArt;
+    trash = nextTrash;
+    nextCursor = nextPageCursor;
   }
 
-  const promise = getArt('next');
+  getArt();
 
   function handleChange(e) {
     SelectedApp = e;
-    history = [];
-    getArt('next');
+    cursorHistory = [undefined];
+    nextCursor = undefined;
+    getArt();
   }
 </script>
+
+<svelte:window on:keydown={handleWindowKeydown} />
 
 <div class="box">
   <h1>kunstwerken</h1>
   <div class="buttonbox">
     <button
-      class:unactive="{backActive}"
+      class:unactive="{!canGoBack}"
+      disabled="{!canGoBack}"
       on:click="{() => {
-        if (history.length > 1) getArt('back');
+        if (canGoBack) getArt('back');
       }}"
     >
       &lt;
     </button>
+    {#each APP_TABS as tab (tab.id)}
+      <button
+        class:unactive="{SelectedApp !== tab.id}"
+        on:click="{() => {
+          handleChange(tab.id);
+        }}"
+      >
+        {tab.label}
+      </button>
+    {/each}
     <button
-      class:unactive="{SelectedApp !== 'drawing'}"
+      class:unactive="{!canGoNext}"
+      disabled="{!canGoNext}"
       on:click="{() => {
-        handleChange('drawing');
-      }}"
-    >
-      Drawing
-    </button>
-    <button
-      class:unactive="{SelectedApp !== 'stopmotion'}"
-      on:click="{() => {
-        handleChange('stopmotion');
-      }}"
-    >
-      Stopmotion
-    </button>
-    <button
-      class:unactive="{SelectedApp !== 'avatar'}"
-      on:click="{() => {
-        handleChange('avatar');
-      }}"
-    >
-      Avatar
-    </button>
-    <button
-      class:unactive="{SelectedApp !== 'house'}"
-      on:click="{() => {
-        handleChange('house');
-      }}"
-    >
-      House
-    </button>
-
-    <button
-      class:unactive="{cursor == undefined}"
-      on:click="{() => {
-        if (cursor != undefined) getArt('next');
+        if (canGoNext) getArt('next');
       }}"
     >
       &gt;
     </button>
   </div>
 
+  {#if selectedArtRows.length > 0}
+    <div class="bulk-bar">
+      <span class="bulk-count">{selectedArtRows.length} selected</span>
+      <button
+        type="button"
+        class="bulk-btn bulk-danger"
+        disabled={isBulkProcessing}
+        on:click={() => openBulkModal('trash')}
+      >
+        Move {selectedArtRows.length} to Trash
+      </button>
+      <button
+        type="button"
+        class="bulk-btn bulk-secondary"
+        disabled={isBulkProcessing}
+        on:click={() => {
+          selectedArtIds = new Set();
+        }}
+      >
+        Clear selection
+      </button>
+    </div>
+  {/if}
+
   <div class="art-list">
     <div class="header">
+      <span class="select-col">
+        <input
+          type="checkbox"
+          class="row-checkbox"
+          checked={allArtSelected}
+          indeterminate={someArtSelected}
+          disabled={art.length === 0 || isBulkProcessing}
+          aria-label="Select all artworks on this page"
+          on:change={toggleAllArt}
+        />
+      </span>
       {#each columns as column}
         <span>{column}</span>
       {/each}
     </div>
 
-    {#each art as item}
-      <div class="art-row">
+    {#each art as item (`${item.user_id}:${item.collection}:${item.key}`)}
+      {@const typeIcon = getTypeIcon(item.collection)}
+      {@const isSelected = selectedArtIds.has(rowId(item))}
+      <div class="art-row" class:selected={isSelected}>
+        <span class="select-col">
+          <input
+            type="checkbox"
+            class="row-checkbox"
+            checked={isSelected}
+            disabled={isBulkProcessing}
+            aria-label="Select {item.value?.displayname || item.key}"
+            on:change={() => toggleArtSelection(item)}
+          />
+        </span>
         <span class="type-icon">
-          {@html getTypeIcon(item.collection)}
+          {#if typeIcon}
+            <img class="icon" src={typeIcon.src} alt={typeIcon.alt} />
+          {/if}
         </span>
         <span class="preview">
-          <img src={item.value.previewUrl} alt="Preview" />
+          <button
+            type="button"
+            class="preview-btn"
+            on:click={() => openLightbox(item)}
+            aria-label="Inspect {item.value?.displayname || 'artwork'}"
+          >
+            <img
+              src={item.previewUrl}
+              alt={item.value?.displayname || 'Preview'}
+              class:spritesheet={isMultiFrameCollection(item.collection)}
+            />
+          </button>
         </span>
         <span class="title">
-          <NameEdit 
-            row={item} 
-            isCurrentUser={isCurrentUser} 
+          <NameEdit
+            row={item}
+            isCurrentUser={isCurrentUser}
           />
         </span>
         <span class="date">
@@ -275,8 +660,8 @@
           <a href="/#/profile/{item.user_id}">{item.username}</a>
         </span>
         <span class="status">
-          <StatusComp 
-            row={item} 
+          <StatusComp
+            row={item}
             moveToArt={moveToArt}
             isCurrentUser={isCurrentUser}
           />
@@ -285,7 +670,7 @@
           <DownloadComp row={item} />
         </span>
         <span class="delete">
-          <DeleteComp 
+          <DeleteComp
             row={item}
             removeFromTrash={removeFromTrash}
             moveToTrash={moveToTrash}
@@ -296,27 +681,94 @@
     {/each}
   </div>
 
-  {#if CurrentUser || $Profile.meta.Role == 'moderator' || $Profile.meta.Role == 'admin'}
+  {#if CurrentUser || $Profile?.meta?.Role == 'moderator' || $Profile?.meta?.Role == 'admin'}
     <h1>Prullenmand</h1>
+    {#if selectedTrashRows.length > 0}
+      <div class="bulk-bar">
+        <span class="bulk-count">{selectedTrashRows.length} selected</span>
+        <button
+          type="button"
+          class="bulk-btn bulk-danger"
+          disabled={isBulkProcessing}
+          on:click={() => openBulkModal('delete')}
+        >
+          Permanently Delete {selectedTrashRows.length}
+        </button>
+        <button
+          type="button"
+          class="bulk-btn"
+          disabled={isBulkProcessing}
+          on:click={() => openBulkModal('restore')}
+        >
+          Restore {selectedTrashRows.length}
+        </button>
+        <button
+          type="button"
+          class="bulk-btn bulk-secondary"
+          disabled={isBulkProcessing}
+          on:click={() => {
+            selectedTrashIds = new Set();
+          }}
+        >
+          Clear selection
+        </button>
+      </div>
+    {/if}
     <div class="art-list">
       <div class="header">
+        <span class="select-col">
+          <input
+            type="checkbox"
+            class="row-checkbox"
+            checked={allTrashSelected}
+            indeterminate={someTrashSelected}
+            disabled={trash.length === 0 || isBulkProcessing}
+            aria-label="Select all trashed artworks on this page"
+            on:change={toggleAllTrash}
+          />
+        </span>
         {#each columns as column}
           <span>{column}</span>
         {/each}
       </div>
 
-      {#each trash as item}
-        <div class="art-row">
+      {#each trash as item (`${item.user_id}:${item.collection}:${item.key}`)}
+        {@const typeIcon = getTypeIcon(item.collection)}
+        {@const isSelected = selectedTrashIds.has(rowId(item))}
+        <div class="art-row" class:selected={isSelected}>
+          <span class="select-col">
+            <input
+              type="checkbox"
+              class="row-checkbox"
+              checked={isSelected}
+              disabled={isBulkProcessing}
+              aria-label="Select {item.value?.displayname || item.key}"
+              on:change={() => toggleTrashSelection(item)}
+            />
+          </span>
           <span class="type-icon">
-            {@html getTypeIcon(item.collection)}
+            {#if typeIcon}
+              <img class="icon" src={typeIcon.src} alt={typeIcon.alt} />
+            {/if}
           </span>
           <span class="preview">
-            <img src={item.value.previewUrl} alt="Preview" />
+            <button
+              type="button"
+              class="preview-btn"
+              on:click={() => openLightbox(item)}
+              aria-label="Inspect {item.value?.displayname || 'artwork'}"
+            >
+              <img
+                src={item.previewUrl}
+                alt={item.value?.displayname || 'Preview'}
+                class:spritesheet={isMultiFrameCollection(item.collection)}
+              />
+            </button>
           </span>
           <span class="title">
-            <NameEdit 
-              row={item} 
-              isCurrentUser={isCurrentUser} 
+            <NameEdit
+              row={item}
+              isCurrentUser={isCurrentUser}
             />
           </span>
           <span class="date">
@@ -326,8 +778,8 @@
             <a href="/#/profile/{item.user_id}">{item.username}</a>
           </span>
           <span class="status">
-            <StatusComp 
-              row={item} 
+            <StatusComp
+              row={item}
               moveToArt={moveToArt}
               isCurrentUser={isCurrentUser}
             />
@@ -336,7 +788,7 @@
             <DownloadComp row={item} />
           </span>
           <span class="delete">
-            <DeleteComp 
+            <DeleteComp
               row={item}
               removeFromTrash={removeFromTrash}
               moveToTrash={moveToTrash}
@@ -350,50 +802,29 @@
 
   <div class="buttonbox">
     <button
-      class:unactive="{backActive}"
+      class:unactive="{!canGoBack}"
+      disabled="{!canGoBack}"
       on:click="{() => {
-        if (history.length > 1) getArt('back');
+        if (canGoBack) getArt('back');
       }}"
     >
       &lt;
     </button>
+    {#each APP_TABS as tab (tab.id)}
+      <button
+        class:unactive="{SelectedApp !== tab.id}"
+        on:click="{() => {
+          handleChange(tab.id);
+        }}"
+      >
+        {tab.label}
+      </button>
+    {/each}
     <button
-      class:unactive="{SelectedApp !== 'drawing'}"
+      class:unactive="{!canGoNext}"
+      disabled="{!canGoNext}"
       on:click="{() => {
-        handleChange('drawing');
-      }}"
-    >
-      Drawing
-    </button>
-    <button
-      class:unactive="{SelectedApp !== 'stopmotion'}"
-      on:click="{() => {
-        handleChange('stopmotion');
-      }}"
-    >
-      stopmotion
-    </button>
-    <button
-      class:unactive="{SelectedApp !== 'avatar'}"
-      on:click="{() => {
-        handleChange('avatar');
-      }}"
-    >
-      Avatar
-    </button>
-    <button
-      class:unactive="{SelectedApp !== 'house'}"
-      on:click="{() => {
-        handleChange('house');
-      }}"
-    >
-      House
-    </button>
-
-    <button
-      class:unactive="{cursor == undefined}"
-      on:click="{() => {
-        if (cursor != undefined) getArt('next');
+        if (canGoNext) getArt('next');
       }}"
     >
       &gt;
@@ -410,6 +841,180 @@
   </button>
 </div>
 
+<ModalDialog bind:showModal={showBulkModal}>
+  <h2 slot="header">
+    {#if bulkAction === 'delete'}
+      ⚠️ DELETE {bulkTargetRows.length} ITEMS PERMANENTLY ⚠️
+    {:else if bulkAction === 'restore'}
+      Restore {bulkTargetRows.length} items?
+    {:else}
+      Move {bulkTargetRows.length} items to Trash?
+    {/if}
+  </h2>
+
+  <div slot="dialogText" class="bulk-confirm-body">
+    <p>
+      {#if bulkAction === 'delete'}
+        Are you sure you want to permanently delete
+        <strong>{bulkTargetRows.length}</strong> selected
+        {bulkTargetRows.length === 1 ? 'artwork' : 'artworks'}?
+        This cannot be undone.
+      {:else if bulkAction === 'restore'}
+        Restore <strong>{bulkTargetRows.length}</strong> selected
+        {bulkTargetRows.length === 1 ? 'artwork' : 'artworks'} from trash?
+      {:else}
+        Move <strong>{bulkTargetRows.length}</strong> selected
+        {bulkTargetRows.length === 1 ? 'artwork' : 'artworks'} to the trash?
+      {/if}
+    </p>
+    {#if bulkTargetRows.length > 0}
+      <ul class="bulk-confirm-list">
+        {#each bulkTargetRows.slice(0, 5) as row (rowId(row))}
+          <li>
+            {row.value?.displayname || row.key}
+            {#if row.username}({row.username}){/if}
+          </li>
+        {/each}
+        {#if bulkTargetRows.length > 5}
+          <li class="bulk-confirm-more">
+            ...and {bulkTargetRows.length - 5} more
+          </li>
+        {/if}
+      </ul>
+    {/if}
+  </div>
+
+  <button
+    slot="actionButton"
+    type="button"
+    class="bulk-action-confirm"
+    disabled={isBulkProcessing}
+    on:click={executeBulkAction}
+  >
+    {#if bulkAction === 'delete'}
+      <img
+        class="bulk-action-icon"
+        src="/assets/svg/icon/trashcan_red.svg"
+        alt="Confirm permanent delete"
+      />
+    {:else if bulkAction === 'restore'}
+      <img
+        class="bulk-action-icon"
+        src="/assets/SHB/svg/AW-icon-check.svg"
+        alt="Confirm restore"
+      />
+    {:else}
+      <img
+        class="bulk-action-icon"
+        src="/assets/SHB/svg/AW-icon-trashcan.svg"
+        alt="Confirm move to trash"
+      />
+    {/if}
+  </button>
+</ModalDialog>
+
+{#if inspectedItem}
+  {@const inspectedIcon = getTypeIcon(inspectedItem.collection)}
+  <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
+  <div class="lightbox-backdrop" on:click|self={closeLightbox}>
+    <div
+      class="lightbox-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Artwork inspection"
+    >
+      <div class="lightbox-header">
+        <div class="lightbox-meta">
+          {#if inspectedIcon}
+            <img
+              class="lightbox-type-icon"
+              src={inspectedIcon.src}
+              alt={inspectedIcon.alt}
+            />
+          {/if}
+          <div class="lightbox-titles">
+            <h2>{inspectedItem.value?.displayname || inspectedItem.key || 'Untitled'}</h2>
+            <p class="lightbox-sub">
+              <a
+                href="/#/profile/{inspectedItem.user_id}"
+                on:click={closeLightbox}
+              >
+                {inspectedItem.username || inspectedItem.user_id}
+              </a>
+              <span class="lightbox-dot">&bull;</span>
+              <span class="lightbox-collection">{inspectedItem.collection}</span>
+              {#if inspectedItem.update_time}
+                <span class="lightbox-dot">&bull;</span>
+                <span>{formatDate(inspectedItem.update_time)}</span>
+              {/if}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="lightbox-close"
+          on:click={closeLightbox}
+          aria-label="Close preview"
+        >
+          <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />
+        </button>
+      </div>
+
+      <div class="lightbox-stage">
+        {#if inspectedLoading}
+          <p class="lightbox-status">Loading full-size artwork...</p>
+        {:else if inspectedError}
+          <p class="lightbox-status lightbox-error">{inspectedError}</p>
+        {:else if inspectedImageUrl}
+          <div
+            class="lightbox-viewport"
+            class:multi-frame={isMultiFrame}
+          >
+            <img
+              src={inspectedImageUrl}
+              alt={inspectedItem.value?.displayname || 'Full-size artwork'}
+              class:spritesheet={isMultiFrame}
+              class:static-image={!isMultiFrame}
+              class:hidden-until-loaded={!inspectedImageLoaded}
+              style="--frame-count: {frameCount}; --current-frame: {currentFrame};"
+              on:load={handleLightboxImageLoad}
+              on:error={handleLightboxImageError}
+            />
+          </div>
+        {/if}
+      </div>
+
+      {#if isMultiFrame && frameCount > 1}
+        <div class="lightbox-controls">
+          <button
+            type="button"
+            on:click={() => stepFrame(-1)}
+            aria-label="Previous frame"
+          >
+            &lt;
+          </button>
+          <button
+            type="button"
+            on:click={togglePlayback}
+          >
+            {isPlaying ? 'Pause' : 'Play'}
+          </button>
+          <button
+            type="button"
+            on:click={() => stepFrame(1)}
+            aria-label="Next frame"
+          >
+            &gt;
+          </button>
+          <span class="frame-indicator">
+            Frame {currentFrame + 1} / {frameCount} ({STOPMOTION_FPS} fps)
+          </span>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
 <style>
   .art-list {
     width: 100%;
@@ -420,17 +1025,18 @@
 
   .header {
     display: grid;
-    grid-template-columns: 40px 64px 200px 150px 150px 80px 80px 80px;
+    grid-template-columns: 36px 40px 64px 200px 150px 150px 80px 80px 80px;
     padding: 0.5rem;
     background: #f5f5f5;
     font-weight: bold;
     border-bottom: 1px solid #ccc;
     gap: 0.5rem;
+    align-items: center;
   }
 
   .art-row {
     display: grid;
-    grid-template-columns: 40px 64px 200px 150px 150px 80px 80px 80px;
+    grid-template-columns: 36px 40px 64px 200px 150px 150px 80px 80px 80px;
     padding: 0.35rem 0.5rem;
     border-bottom: 1px solid #eee;
     gap: 0.5rem;
@@ -441,16 +1047,137 @@
     background: #f9f9f9;
   }
 
-  .preview img {
+  .art-row.selected {
+    background: #f3ebff;
+  }
+
+  .select-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+  }
+
+  .row-checkbox {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: #7300ed;
+  }
+
+  .bulk-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding: 0.6rem 0.85rem;
+    margin: 0.5rem 0;
+    background: #f3ebff;
+    border: 2px solid #7300ed;
+    border-radius: 10px;
+  }
+
+  .bulk-count {
+    font-weight: bold;
+    color: #3d007a;
+    margin-right: 0.25rem;
+  }
+
+  .bulk-btn {
+    padding: 0.4rem 0.9rem;
+    border: none;
+    border-radius: 20px;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .bulk-btn.bulk-danger {
+    background-color: #d32f2f;
+  }
+
+  .bulk-btn.bulk-secondary {
+    background-color: #666;
+  }
+
+  .bulk-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .bulk-confirm-body {
+    margin: 0.5rem 0 1.25rem;
+    color: #333;
+  }
+
+  .bulk-confirm-body p {
+    margin: 0 0 0.5rem;
+    line-height: 1.4;
+  }
+
+  .bulk-confirm-list {
+    margin: 0.25rem 0 0;
+    padding-left: 1.25rem;
+    max-height: 140px;
+    overflow-y: auto;
+    font-size: 0.9rem;
+    color: #555;
+  }
+
+  .bulk-confirm-more {
+    list-style: none;
+    margin-left: -1.25rem;
+    font-style: italic;
+  }
+
+  .bulk-action-confirm {
+    background-color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .bulk-action-icon {
+    width: 7rem;
+    height: 7rem;
+    border-radius: 50%;
+  }
+
+  .preview-btn {
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+    cursor: zoom-in;
+    display: block;
+    width: 64px;
+    height: 64px;
+    overflow: hidden;
+    border-radius: 4px;
+  }
+
+  .preview-btn:hover {
+    opacity: 0.85;
+    outline: 2px solid #7300ed;
+  }
+
+  .preview-btn img {
     width: 64px;
     height: 64px;
     object-fit: cover;
-    border-radius: 4px;
+    object-position: center;
+    display: block;
+  }
+
+  .preview-btn img.spritesheet {
+    object-position: left center;
   }
 
   .type-icon img {
     width: 24px;
     height: 24px;
+    display: block;
   }
 
   .art-row span {
@@ -460,9 +1187,10 @@
     min-width: 0;
   }
 
-  button{
+  button {
     background-color: #7300ed;
   }
+
   .app-close {
     position: absolute;
     right: 15px;
@@ -491,11 +1219,190 @@
   .buttonbox {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 0.5rem;
     margin: 1rem 0;
   }
 
   button.unactive {
     background-color: grey;
+  }
+
+  .lightbox-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+
+  .lightbox-modal {
+    background: #fff;
+    border-radius: 10px;
+    max-width: min(600px, 95vw);
+    max-height: 92vh;
+    width: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+  }
+
+  .lightbox-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid #e5e5e5;
+  }
+
+  .lightbox-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .lightbox-type-icon {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+  }
+
+  .lightbox-titles {
+    min-width: 0;
+  }
+
+  .lightbox-titles h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lightbox-sub {
+    margin: 0.15rem 0 0;
+    font-size: 0.85rem;
+    color: #555;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .lightbox-collection {
+    text-transform: capitalize;
+  }
+
+  .lightbox-close {
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .lightbox-close img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .lightbox-stage {
+    padding: 1rem;
+    background: #f5f5f5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: min(320px, 80vw);
+    min-height: 240px;
+  }
+
+  .lightbox-status {
+    margin: 0;
+    color: #444;
+    font-size: 0.95rem;
+  }
+
+  .lightbox-error {
+    color: #c00;
+  }
+
+  .lightbox-viewport {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .lightbox-viewport.multi-frame {
+    width: min(512px, 80vw);
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    background: #fff;
+    border-radius: 4px;
+  }
+
+  .lightbox-viewport img.hidden-until-loaded {
+    opacity: 0;
+  }
+
+  .lightbox-viewport img.static-image {
+    display: block;
+    max-width: min(512px, 85vw);
+    max-height: 65vh;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 4px;
+  }
+
+  .lightbox-viewport img.spritesheet {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: calc(100% * var(--frame-count, 1));
+    max-width: none;
+    object-fit: fill;
+    transform: translateX(
+      calc(-100% * var(--current-frame, 0) / var(--frame-count, 1))
+    );
+  }
+
+  .lightbox-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid #e5e5e5;
+    background: #fff;
+  }
+
+  .lightbox-controls button {
+    padding: 0.35rem 0.75rem;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .frame-indicator {
+    margin-left: 0.5rem;
+    font-size: 0.9rem;
+    color: #333;
+    font-variant-numeric: tabular-nums;
   }
 </style>

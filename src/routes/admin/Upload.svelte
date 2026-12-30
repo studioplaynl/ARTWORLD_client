@@ -4,65 +4,118 @@
   import SaveAnimation from '../components/SaveAnimation.svelte';
   import UserSelect from '../components/UserSelect.svelte';
   import { dlog } from '../../helpers/debugLog';
+  import { Error as ErrorStore } from '../../session';
+
+  const ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif'];
 
   let filesVar;
-  let type;
-  let name;
-  let filetype;
-  let value;
-  let pub;
-  // let items = [];
-  let id;
+  let type = 'stopmotion';
+  let name = '';
   let user;
 
   let saving = false;
+  let errorMessage = '';
 
-  function checkFileType() {
-    const ext = filetype.toLowerCase();
-    // if (type === 'audio') {
-    //   if (ext === 'mp3' || ext === 'wav') return true;
-    // } else if (type === 'video') {
-    //   if (ext === 'mpv' || ext === 'mov' || ext === 'mp4') {
-    //     return true;
-    //   }
-    // } else if (type === 'drawing' || type === 'stopmotion') {
-    if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif') {
-      return true;
+  function getFileExtension(file) {
+    const filename = file?.name || '';
+    const lastDot = filename.lastIndexOf('.');
+    if (lastDot !== -1 && lastDot < filename.length - 1) {
+      return filename.slice(lastDot + 1).toLowerCase();
     }
-    // }
-    return false;
+    return 'png';
+  }
+
+  function checkFileType(ext) {
+    return ALLOWED_EXTENSIONS.includes(ext);
   }
 
   async function upload() {
-    saving = true;
-    dlog(filesVar);
-    filetype = filesVar[0].name.split('.')[1];
-    if (checkFileType()) {
-      const url = await getUploadURL(type, name, filetype);
+    if (saving) return;
+    errorMessage = '';
 
-      dlog(url);
-      await fetch(url[0], {
+    const trimmedName = (name || '').trim();
+    const file = filesVar && filesVar[0];
+
+    if (!user || !user.user_id) {
+      errorMessage = 'Please select a user.';
+      ErrorStore.set(errorMessage);
+      return;
+    }
+    if (!type) {
+      errorMessage = 'Please select a file type.';
+      ErrorStore.set(errorMessage);
+      return;
+    }
+    if (!trimmedName) {
+      errorMessage = 'Please enter a name.';
+      ErrorStore.set(errorMessage);
+      return;
+    }
+    if (!file) {
+      errorMessage = 'Please select a file to upload.';
+      ErrorStore.set(errorMessage);
+      return;
+    }
+
+    const filetype = getFileExtension(file);
+    if (!checkFileType(filetype)) {
+      errorMessage = "Sorry, can't upload file, use other file format.";
+      ErrorStore.set(errorMessage);
+      return;
+    }
+
+    saving = true;
+    try {
+      dlog(filesVar);
+      const version = 0;
+      const [uploadUrl, location] = await getUploadURL(
+        type,
+        trimmedName,
+        filetype,
+        version,
+        user.user_id,
+      );
+
+      dlog(uploadUrl, location);
+      const res = await fetch(uploadUrl, {
         method: 'PUT',
         headers: {
-          'Content-Type': 'multipart/form-data',
+          'Content-Type': file.type || 'image/png',
         },
-        body: filesVar[0],
+        body: file,
       });
-      value = JSON.stringify({
-        url: url[1],
-        displayname: name,
-      });
-      pub = true;
-      dlog(id);
+
+      if (!res.ok) {
+        throw new Error(`Upload failed (${res.status} ${res.statusText})`);
+      }
+
+      const value = {
+        url: location,
+        version,
+        displayname: trimmedName,
+      };
+      const pub = true;
+      dlog(user.user_id);
       dlog(type);
-      dlog(name);
+      dlog(trimmedName);
       dlog(value);
       dlog(pub);
-      await updateObjectAdmin(user.user_id, type, name, value, pub);
-      saving = false;
-    } else {
-      // eslint-disable-next-line no-alert
-      alert("sorry can't upload file, use other file format");
+
+      const result = await updateObjectAdmin(
+        user.user_id,
+        type,
+        trimmedName,
+        value,
+        pub,
+      );
+      if (result?.status !== 'succes') {
+        throw new Error(result?.status || 'Failed to save object metadata');
+      }
+    } catch (err) {
+      dlog('Upload failed:', err);
+      errorMessage = err?.message || 'Upload failed. Please try again.';
+      ErrorStore.set(errorMessage);
+    } finally {
       saving = false;
     }
   }
@@ -84,7 +137,10 @@
 
     <label for="fileUpload">File to upload:</label>
     <input id="fileUpload" type="file" bind:files="{filesVar}" />
-    <button on:click="{upload}">Upload</button>
+    {#if errorMessage}
+      <p class="error-message">{errorMessage}</p>
+    {/if}
+    <button on:click="{upload}" disabled="{saving}">Upload</button>
   </div>
 
   <button
@@ -105,8 +161,18 @@
     width: 100%;
   }
 
-  button{
+  button {
     background-color: #7300ed;
+  }
+
+  button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .error-message {
+    color: #c62828;
+    margin: 8px 0;
   }
 
   /* Add padding to containers */

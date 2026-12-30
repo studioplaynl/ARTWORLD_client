@@ -124,7 +124,7 @@ class ArtworkOptions {
       key: mediaObject.key,
       version: mediaObject.value.version,
       url: mediaObject.value.url,
-      previewURl: mediaObject.value.previewURl,
+      previewUrl: mediaObject.value.previewUrl,
     };
     const toggle = button.getData('toggle');
 

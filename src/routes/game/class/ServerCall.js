@@ -169,6 +169,11 @@ class ServerCall {
     // } else {
     //   numberOfArtworks = element.artWorks.length;
     // }
+    const rawPosX = Number(element?.value?.posX);
+    const rawPosY = Number(element?.value?.posY);
+    const safePosX = Number.isFinite(rawPosX) ? rawPosX : 0;
+    const safePosY = Number.isFinite(rawPosY) ? rawPosY : 0;
+
     scene.homesRepresented[index] = new GenerateLocation({
       scene,
       size: 140,
@@ -176,8 +181,8 @@ class ServerCall {
       userHome: element.user_id,
       draggable: ManageSession.gameEditMode,
       type: 'image',
-      x: CoordinatesTranslator.artworldToPhaser2DX(scene.worldSize.x, element.value.posX),
-      y: CoordinatesTranslator.artworldToPhaser2DY(scene.worldSize.y, element.value.posY),
+      x: CoordinatesTranslator.artworldToPhaser2DX(scene.worldSize.x, safePosX),
+      y: CoordinatesTranslator.artworldToPhaser2DY(scene.worldSize.y, safePosY),
       locationDestination: 'DefaultUserHome',
       numberOfArtworks,
       locationText: locationDescription,
