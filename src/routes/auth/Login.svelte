@@ -6,6 +6,7 @@
   import { Session } from '../../session';
   import { login, checkLoginExpired } from '../../helpers/nakamaHelpers';
   import QRscanner from './QRScanner.svelte';
+  import FeaturedArtBackground from './FeaturedArtBackground.svelte';
   // eslint-disable-next-line no-unused-vars
   import { dlog } from '../../helpers/debugLog';
   import { getDeviceType } from '../../helpers/deviceDetection';
@@ -114,7 +115,8 @@
     {/if}
   </div>
 
-  <div class="register-form">
+  <FeaturedArtBackground>
+    <div class="register-form">
     <form on:submit|preventDefault="{onSubmit}">
       <div class="container">
         <label for="email"><b>{$_('register.email')}</b></label>
@@ -187,7 +189,8 @@
         />
       </svg>
     </button>
-  </div>
+    </div>
+  </FeaturedArtBackground>
 
   <!--
   <div class="more-menu">
@@ -234,22 +237,36 @@
   }
 
   .register-form {
-    max-width: 400px;
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
     display: flex;
-    justify-content: space-around;
+    justify-content: center;
     flex-direction: column;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    border: 2px solid #7300eb;
+    border-radius: 20px;
+    padding: 12px 16px 16px;
+    box-shadow: 0 8px 28px rgba(115, 0, 235, 0.16);
+  }
+
+  .qrModal {
+    position: fixed;
+    z-index: 4;
   }
 
   /* Add padding to containers */
   .container {
-    padding: 16px;
+    padding: 8px 12px 4px;
   }
 
   /* Full-width input fields */
   .input-field {
     width: 100%;
-    padding: 15px;
-    margin: 5px 0 22px 0;
+    padding: 12px 14px;
+    margin: 4px 0 14px 0;
     display: inline-block;
     background: #f1f1f1;
   }
@@ -296,9 +313,10 @@
 
   /* Set a grey background color and center the text of the "sign in" section */
   .device-type {
-    position: absolute;
+    position: fixed;
     bottom: 20px;
     right: 20px;
+    z-index: 3;
   }
 
   .icon {
@@ -312,10 +330,10 @@
   }
 
   .qr-btn {
-    max-height: 80px;
-    max-width: 80px;
+    max-height: 68px;
+    max-width: 68px;
     padding: 0;
-    margin: 0 auto;
+    margin: 6px auto 0;
     background: none;
     border: none;
     border-radius: 50%;
@@ -336,6 +354,10 @@
   }
 
   .utility-btn {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 3;
     display: flex;
     align-items: center;
     gap: 8px;

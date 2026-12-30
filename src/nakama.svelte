@@ -3,7 +3,7 @@
 
   import { Client } from '@heroiclabs/nakama-js';
 
-  export const SSL = true;
+  export const SSL = false;
 
   export const client = new Client(
     import.meta.env.VITE_NAKAMA_SERVER_TOKEN,

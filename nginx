@@ -7,6 +7,18 @@ server {
                     proxy_pass http://127.0.0.1:7350;
   }
 
+    # Public read-only featured art endpoint for the login screen (no secrets in browser).
+    # Replace defaulthttpkey with runtime.http_key from production local.yml if customized.
+    # Optional: configure a proxy_cache_path zone in http {} and uncomment proxy_cache below.
+    location = /api/featured-art {
+        proxy_pass http://127.0.0.1:7350/v2/rpc/get_featured_art?http_key=defaulthttpkey&unwrap;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # proxy_cache featured_art_cache;
+        proxy_cache_valid 200 30s;
+        add_header Cache-Control "public, max-age=30";
+    }
+
 
     location / {
         try_files $uri $uri/ @router;

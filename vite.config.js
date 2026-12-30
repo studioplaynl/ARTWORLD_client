@@ -5,6 +5,15 @@ import path from 'path';
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  server: {
+    proxy: {
+      '/api/featured-art': {
+        target: 'http://localhost:7350',
+        changeOrigin: true,
+        rewrite: () => '/v2/rpc/get_featured_art?http_key=defaulthttpkey&unwrap',
+      },
+    },
+  },
   build: {
     outDir: path.resolve(__dirname, 'public'), // output to public folder
     emptyOutDir: false, // don't delete existing files
@@ -17,6 +26,7 @@ export default defineConfig({
     }
   },
   resolve: {
+    conditions: ['browser'],
     alias: {
       'svelte-icons': path.resolve(__dirname, 'node_modules/svelte-icons')
     }
