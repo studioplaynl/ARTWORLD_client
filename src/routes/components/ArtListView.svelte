@@ -61,12 +61,12 @@ function addNew() {
   PlayerHistory.push(value);
 }
 
-function toggleSendTo(e) {
+function toggleSendTo(e, rowKey) {
   if (e.detail) {
-    const { rowIndex, toggleMode } = e.detail;
+    const { toggleMode } = e.detail;
     store.update(currentStore => {
-      return currentStore.map((art, index) => {
-        if (index === rowIndex) {
+      return currentStore.map(art => {
+        if (art.key === rowKey) {
           return { ...art, SendToIsOpen: !toggleMode };
         }
         return art;
@@ -128,7 +128,7 @@ getUser();
               {store}
               isCurrentUser={isCurrentUser}
               rowIndex={index}
-              on:toggleComponents={toggleSendTo}
+              on:toggleComponents={(e) => toggleSendTo(e, row.key)}
               {row}
             />
           </div>
@@ -155,7 +155,7 @@ getUser();
       {#each $deletedArt as row, index (row.key)}
         <div class="artworkListViewer-trash-flex-row">
           <ArtworkLoader
-            clickable={false}
+            artClickable={false}
             {row}
           />
           <div class="cell trash-action-buttons" id={`row-${index}`}>

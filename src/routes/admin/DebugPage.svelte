@@ -190,7 +190,7 @@
   </select>
 
   <button on:click="{join}">join</button>
-  <button type="button" onclick="{leave}" aria-label="Leave">leave</button>
+  <button type="button" on:click="{leave}" aria-label="Leave">leave</button>
   <button type="button" on:click="{kill}">kill stream</button>
   <button type="button" on:click="{onclick}">move</button>
   <button type="button" on:click="{getUsers}" on:keydown="{getUsers}" tabindex="0">get Users</button>

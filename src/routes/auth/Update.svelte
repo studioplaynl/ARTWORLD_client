@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { _ } from 'svelte-i18n';
   import { push } from 'svelte-spa-router';
-  import { Session, Profile } from '../../session';
+  import { Session, Profile, Error } from '../../session';
   import {
     isValidEmail,
     isValidPassword,
@@ -32,44 +32,59 @@
   let azc = 'GreenSquare';
   let id = '';
   let meta = {};
+  let accountLoaded = false;
+  let loadError = '';
 
   $: emailValid = !isEmpty(email) && isValidEmail(email);
   $: usernameValid = !isEmpty(username) && !hasSpecialCharacter(username);
   $: passwordValid = !isEmpty(password) && isValidPassword(password);
   $: passwordCheckValid = passwordValid && isEqual(password, passwordCheck);
-  $: formValid = emailValid && usernameValid && passwordCheckValid;
+  $: formValid =
+    accountLoaded &&
+    Boolean(id) &&
+    emailValid &&
+    usernameValid &&
+    passwordCheckValid;
 
   // location
   let type;
   let other;
   let name;
-  let value = {
-    posX: 123,
-    posY: 123,
-  };
+  let value = JSON.stringify(
+    {
+      posX: 123,
+      posY: 123,
+    },
+    null,
+    2,
+  );
   let pub = true;
 
-  onMount(() => {
-    if (params.user) {
-      getFullAccount(params.user).then((account) => {
-        username = account.name;
-        role = account.meta.Role || 'speler';
-        azc = account.meta.Azc;
-        email = account.email;
-        id = account.user_id;
-        meta = account.meta;
-        Displayname = account.display_name;
-      });
-    } else {
-      getFullAccount().then((account) => {
-        dlog(account);
-        username = account.name;
-        role = account.meta.Role || 'speler';
-        azc = account.meta.Azc;
-        email = account.email;
-        id = account.user_id;
-        Displayname = account.display_name;
-      });
+  onMount(async () => {
+    if (!params?.user) {
+      push('/users');
+      return;
+    }
+
+    try {
+      const account = await getFullAccount(params.user);
+      if (!account || !account.user_id) {
+        loadError = 'User account not found';
+        Error.set(loadError);
+        return;
+      }
+      username = account.name || '';
+      role = account.meta?.Role || 'speler';
+      azc = account.meta?.Azc ?? 'null';
+      email = account.email || '';
+      id = account.user_id;
+      meta = { ...(account.meta || {}) };
+      Displayname = account.display_name || '';
+      accountLoaded = true;
+    } catch (err) {
+      dlog('Failed to load account', err);
+      loadError = 'Failed to load user account';
+      Error.set(loadError);
     }
   });
 
@@ -93,27 +108,36 @@
   const Locaties = getAllScenes(SCENE_INFO);
 
   async function update() {
-    // get metadata
+    if (!accountLoaded || !id) return;
 
-    if ($Profile.meta.Role.toLowerCase() === 'admin') {
-      meta.Azc = azc;
-      meta.Role = role;
+    const updatedMeta = { ...meta };
+    if ($Profile?.meta?.Role?.toLowerCase() === 'admin') {
+      updatedMeta.Azc = azc;
+      updatedMeta.Role = role;
     }
-    dlog('meta', meta);
-    await setFullAccount(id, username, Displayname, email, meta);
+    meta = updatedMeta;
+    dlog('meta', updatedMeta);
+    await setFullAccount(id, username, Displayname, email, updatedMeta);
   }
 
   async function onSubmit() {
     if (formValid) {
-      update();
+      await update();
     }
   }
 
   async function addLocation() {
-    if (type === 'other') {
-      type = other;
+    if (!accountLoaded || !id) return;
+    const targetType = type === 'other' ? other : type;
+    let parsedValue;
+    try {
+      parsedValue = typeof value === 'string' ? JSON.parse(value) : value;
+    } catch (err) {
+      dlog('Invalid JSON value', err);
+      Error.set('Value must be valid JSON');
+      return;
     }
-    updateObjectAdmin(id, type, name, value, pub);
+    await updateObjectAdmin(id, targetType, name, parsedValue, pub);
   }
 
   let whereList;
@@ -121,22 +145,21 @@
   let locationsList = [];
 
   async function getLocations() {
-    if (whereList === 'other') {
-      whereList = otherWhere;
-    }
+    if (!accountLoaded || !id) return;
+    const targetWhere = whereList === 'other' ? otherWhere : whereList;
     const limit = 100;
-    const objects = await listObjects(whereList, id, limit);
+    const objects = await listObjects(targetWhere, id, limit);
     locationsList = objects.objects;
     dlog(locationsList);
   }
 
   async function deleteObject(_id, _type, _name) {
-    deleteObjectAdmin(_id, _type, _name);
+    await deleteObjectAdmin(_id, _type, _name);
   }
 
   async function resetPassword() {
-    // if (!passwordCheckValid) return;
-    resetPasswordAdmin(id, email, password);
+    if (!accountLoaded || !id || !passwordCheckValid) return;
+    await resetPasswordAdmin(id, email, password);
   }
 </script>
 
@@ -145,6 +168,9 @@
     <form on:submit|preventDefault="{onSubmit}">
       <div class="container">
         <h1>{$_('update.title')}</h1>
+        {#if loadError}
+          <p class="error-message">{loadError}</p>
+        {/if}
 
         <hr />
         <label for="username">
@@ -173,7 +199,7 @@
           required
         />
 
-        {#if $Profile.meta.Role === 'admin'}
+        {#if $Profile?.meta?.Role === 'admin'}
           <hr />
           <label for="displayName">
             <b>Display name</b>
@@ -239,7 +265,11 @@
         class:invalid="{!passwordCheckValid}"
         required
       />
-      <button on:click="{resetPassword}">Reset password</button>
+      <button
+        on:click="{resetPassword}"
+        disabled="{!accountLoaded || !id || !passwordCheckValid}"
+        >Reset password</button
+      >
     </div>
 
     <div>
@@ -269,7 +299,9 @@
 
       <br />
 
-      <button on:click="{addLocation}">creeer</button>
+      <button on:click="{addLocation}" disabled="{!accountLoaded || !id}"
+        >creeer</button
+      >
     </div>
     <div>
       <h1>{$_('update.userLocation')}</h1>
@@ -285,10 +317,12 @@
         <input id="userLocationOther" type="text" bind:value="{otherWhere}" />
       {/if}
 
-      <button on:click="{getLocations}">Get</button>
+      <button on:click="{getLocations}" disabled="{!accountLoaded || !id}"
+        >Get</button
+      >
       {#each locationsList as location}
         <div
-          class:blueBack="{location.user_id === $Session.user_id}"
+          class:blueBack="{location.user_id === $Session?.user_id}"
           class="redBack"
         >
           <p>userID: {location.user_id}</p>
@@ -317,7 +351,7 @@
               // );
               type = location.collection;
               name = location.key;
-              value = JSON.stringify(location.value);
+              value = JSON.stringify(location.value, null, 2);
 
               getLocations();
             }}"
@@ -329,14 +363,15 @@
     </div>
   </div>
 
-  <div
+  <button
+    type="button"
     class="app-close"
     on:click="{() => {
       push('/admin');
     }}"
   >
     <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />
-  </div>
+  </button>
 </div>
 
 <style>
@@ -414,6 +449,8 @@
     cursor: pointer;
     padding: 0;
     margin: 0;
+    border: none;
+    background: transparent;
     border-radius: 50%;
     width: 40px;
     height: 40px;

@@ -72,15 +72,14 @@
     // dlog('objects', objects);
 
     for (let index = 0; index < objects.length; index++) {
-      if (typeof objects[index].value.previewUrl !== 'string') {
-        // eslint-disable-next-line no-await-in-loop
-        objects[index].value.previewUrl = await convertImage(
-          objects[index].value.url,
-          DEFAULT_PREVIEW_HEIGHT,
-          DEFAULT_PREVIEW_HEIGHT * STOPMOTION_MAX_FRAMES,
-          'png',
-        );
-      }
+      // Always generate a fresh previewUrl instead of trusting any DB-leaked previewUrl
+      // eslint-disable-next-line no-await-in-loop
+      objects[index].value.previewUrl = await convertImage(
+        objects[index].value.url,
+        DEFAULT_PREVIEW_HEIGHT,
+        DEFAULT_PREVIEW_HEIGHT * STOPMOTION_MAX_FRAMES,
+        'png',
+      );
     }
   }
 

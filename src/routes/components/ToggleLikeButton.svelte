@@ -1,31 +1,73 @@
 <script>
-    import { dlog } from '../../helpers/debugLog';
-    import { Liked } from '../../storage';
-    import { returnPartsOfArtUrl } from '../game/helpers/UrlHelpers';
+  import { dlog } from '../../helpers/debugLog';
+  import { Liked } from '../../storage';
+  import { returnPartsOfArtUrl } from '../game/helpers/UrlHelpers';
 
-    export let liked = true;
-    export let row = null;
-    export const col = null;
-    let showConfirm = false;
+  export let liked = false;
+  export let row = null;
+  export const col = null;
+  let showConfirm = false;
+  let busy = false;
 
-  function toggleLike() {
-    // dlog('liked: ', liked);
+  function getArtKey(item) {
+    if (!item) return null;
+    if (item.key) return item.key;
+    const url = item.url || item.value?.url;
+    if (!url) return null;
+    return returnPartsOfArtUrl(url)?.artKey || null;
+  }
+
+  function buildLikePayload(item, key) {
+    if (item?.likedValue) {
+      return { ...item.likedValue };
+    }
+    const url = item?.url || item?.value?.url;
+    const parts = url ? returnPartsOfArtUrl(url) : null;
+    return {
+      user_id: item?.user_id || item?.value?.user_id || parts?.userId || '',
+      collection: item?.collection || item?.value?.collection || parts?.artType || '',
+      key,
+      version: item?.version ?? item?.value?.version ?? 0,
+      url: url || '',
+    };
+  }
+
+  $: artKey = getArtKey(row);
+  $: liked = artKey
+    ? Array.isArray($Liked) && $Liked.some((item) => item?.key === artKey)
+    : false;
+  $: if (!liked) {
+    showConfirm = false;
+  }
+
+  async function toggleLike() {
+    if (busy || !artKey) return;
     if (liked) {
       showConfirm = true; // if it was liked, show confirmation on click
     } else {
-      liked = !liked; // if it was unliked, simply toggle
+      busy = true;
+      try {
+        await Liked.create(artKey, buildLikePayload(row, artKey));
+      } catch (err) {
+        dlog('like event error', artKey, err);
+      } finally {
+        busy = false;
+      }
     }
   }
 
-  function confirmUnlike() {
-    liked = false;
+  async function confirmUnlike() {
+    if (busy || !artKey) return;
+    busy = true;
     showConfirm = false;
-    const likedArtUrl = row.url;
-    const parts = returnPartsOfArtUrl(likedArtUrl);
-
-    const { artKey } = parts;
-    dlog('unlike event', artKey);
-    Liked.delete(artKey);
+    try {
+      dlog('unlike event', artKey);
+      await Liked.delete(artKey);
+    } catch (err) {
+      dlog('unlike event error', artKey, err);
+    } finally {
+      busy = false;
+    }
   }
 
   function cancel() {
@@ -36,15 +78,25 @@
 <!-- Actual Like/Unlike Button -->
 <div class="button-grid">
   {#if !showConfirm}
-    <button class="full-grid clean-button" on:click={toggleLike}>
-      <img class="clean-button" src="assets/SHB/svg/AW-icon-heart-full-red.svg" alt="Liked" />
+    <button
+      type="button"
+      class="full-grid clean-button"
+      disabled={busy || !artKey}
+      aria-pressed={liked}
+      on:click={toggleLike}
+    >
+      {#if liked}
+        <img class="clean-button" src="assets/SHB/svg/AW-icon-heart-full-red.svg" alt="Liked" />
+      {:else}
+        <img class="clean-button" src="assets/SHB/svg/AW-icon-heart.svg" alt="Not liked" />
+      {/if}
     </button>
   {:else}
-    <img class="full-grid clean-button" src="assets/SHB/svg/AW-icon-heart.svg" alt="Liked" />
-    <button on:click={confirmUnlike} class="small-button">
+    <img class="full-grid clean-button" src="assets/SHB/svg/AW-icon-heart.svg" alt="Unlike confirmation" />
+    <button type="button" on:click={confirmUnlike} disabled={busy} class="small-button">
       <img class="small-button" src="/assets/SHB/svg/AW-icon-check.svg" alt="Confirm" />
     </button>
-    <button on:click={cancel} class="small-button">
+    <button type="button" on:click={cancel} disabled={busy} class="small-button">
       <img class="small-button" src="/assets/SHB/svg/AW-icon-cross.svg" alt="Cancel" />
     </button>
   {/if}

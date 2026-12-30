@@ -5,6 +5,7 @@ import { Session, Profile } from './session';
 import {
   deleteObject,
   updateObject,
+  updateObjectAdmin,
   listAllObjects,
   listObjects,
   convertImage,
@@ -126,10 +127,10 @@ export const Liked = {
     }
 
     if (Sess) {
-      listAllObjects('liked', Sess.user_id).then((serverLikedArray) => {
-        Liked.set(serverLikedArray);
-        return serverLikedArray;
-      });
+      const serverLikedArray = await listAllObjects('liked', Sess.user_id);
+      const items = Array.isArray(serverLikedArray) ? serverLikedArray : [];
+      Liked.set(items);
+      return items;
     }
     return null;
   },
@@ -322,7 +323,7 @@ export const HomeElements = {
 const moderatorLikedStore = writable([]);
 
 export const ModeratorLiked = {
-  subscribe: likedStore.subscribe,
+  subscribe: moderatorLikedStore.subscribe,
   set: moderatorLikedStore.set,
   get: async () => {
     const localLikedArray = get(moderatorLikedStore);
@@ -333,12 +334,11 @@ export const ModeratorLiked = {
 
     // Use await to handle the asynchronous server call
     const serverLikedArray = await listAllObjects('liked', MODERATOR_LIKED_ID);
-    // console.log('serverLikedArray: ', serverLikedArray);
+    const items = Array.isArray(serverLikedArray) ? serverLikedArray : [];
     // Now that we have the result from the server, set it to the store
-    ModeratorLiked.set(serverLikedArray);
+    ModeratorLiked.set(items);
 
-    // If the serverLikedArray is empty, then you can decide to either return it or return null
-    return serverLikedArray.length > 0 ? serverLikedArray : null;
+    return items;
   },
 
   find: (key) => {
@@ -407,6 +407,29 @@ export const Addressbook = {
 
 // all the stores, can be referenced as object, so there no data duplication
 const stores = {};
+
+function isAdminOrModerator() {
+  const role = get(Profile)?.meta?.Role;
+  return role === 'admin' || role === 'moderator';
+}
+
+async function fetchStorageObjects(type, id, limit) {
+  if (limit === undefined || isAdminOrModerator()) {
+    const loaded = await listAllObjects(type, id, limit);
+    return Array.isArray(loaded) ? loaded : [];
+  }
+  const result = await listObjects(type, id, limit);
+  return Array.isArray(result?.objects) ? result.objects : [];
+}
+
+function saveArtworkObject(row, cleanValue, isPublic) {
+  const { collection, key, user_id } = row;
+  const sessionUserId = get(Session)?.user_id;
+  if (user_id && sessionUserId && user_id !== sessionUserId) {
+    return updateObjectAdmin(user_id, collection, key, cleanValue, isPublic);
+  }
+  return updateObject(collection, key, cleanValue, isPublic);
+}
 
 /* check if a store exists, give the reference to it otherwise create it
     this is a factory function
@@ -520,30 +543,32 @@ export function createArtworksStore(type) {
 
     // Helper method to fetch objects
     async fetchObjects(type, id, limit) {
-      if (limit !== undefined) {
-        return listAllObjects(type, id);
-      } else {
-        const result = await listObjects(type, id, limit);
-        return result.objects;
-      }
+      return fetchStorageObjects(type, id, limit);
     },
 
     /** Get a single Artwork by Key */
-    getArtwork: (key) => store.find((artwork) => artwork.key === key),
+    getArtwork: (key) => get(store).find((artwork) => artwork.key === key),
 
-    restoreFromTrash: (row, state) => {
-      const { collection, key, value, user_id } = row;
+    restoreFromTrash: async (row, state) => {
+      const { key, value } = row;
 
       // Update on server
-      value.status = state;
-      const pub = true;
-      updateObject(collection, key, value, pub, user_id);
+      const cleanValue = value && typeof value === 'object' ? { ...value, status: state } : value;
+      if (cleanValue && typeof cleanValue === 'object') {
+        delete cleanValue.previewUrl;
+      }
+      const pub = row.permission_read !== undefined ? row.permission_read : true;
+      await saveArtworkObject(row, cleanValue, pub);
+
+      if (value && typeof value === 'object') {
+        value.status = state;
+      }
 
       // Update store
       store.update((artworks) => {
         const artworksToUpdate = artworks;
         const artworkIndex = artworks.findIndex((i) => i.key === key);
-        if (artworkIndex) {
+        if (artworkIndex > -1) {
           artworksToUpdate[artworkIndex].value.status = state;
         }
         return [...artworksToUpdate];
@@ -555,10 +580,14 @@ export function createArtworksStore(type) {
      * @param publicRead New read status
      */
     updatePublicRead: async (row, publicRead) => {
-      const { collection, key, value, user_id } = row;
+      const { key, value } = row;
+      const cleanValue = value && typeof value === 'object' ? { ...value } : value;
+      if (cleanValue && typeof cleanValue === 'object') {
+        delete cleanValue.previewUrl;
+      }
 
       // Update on server
-      await updateObject(collection, key, value, publicRead, user_id);
+      await saveArtworkObject(row, cleanValue, publicRead);
 
       // Update on store
       store.update((artworks) => {
@@ -582,19 +611,23 @@ export function createArtworksStore(type) {
         const updatePromises = [];
 
         artworksToUpdate.forEach(async (item, index) => {
-          // Check if artwork already existed, and if so, is it was outdated
+          // Reuse previewUrl only from the in-memory cache when update_time matches;
+          // never trust a stale previewUrl that may have leaked into the raw DB record.
           const existingArtwork = existingArtworks.find((artwork) => artwork.key === item.key);
-          const outdatedArtwork = !!existingArtwork && existingArtwork?.update_time !== item?.update_time;
+          const cachedPreviewUrl =
+            existingArtwork && existingArtwork.update_time === item?.update_time
+              ? existingArtwork.value?.previewUrl
+              : null;
           const artwork = item;
           artwork.permission_read = artwork.permission_read === PERMISSION_READ_PUBLIC;
+          if (artwork.value.url) {
+            artwork.url = artwork.value.url.split('.')[0];
+          }
 
-          // Only get a fresh URL if no previewUrl is available or when it has been updated
-          if (!artwork.value.previewUrl || outdatedArtwork) {
-            if (artwork.value.url) {
-              artwork.url = artwork.value.url.split('.')[0];
-            }
-
-            // Prepare a promise per update that resolves after setting the
+          if (cachedPreviewUrl) {
+            artwork.value.previewUrl = cachedPreviewUrl;
+          } else {
+            // Prepare a promise per update that resolves after setting the previewUrl
             updatePromises.push(
               new Promise((resolveUpdatePromise) => {
                 convertImage(
@@ -625,14 +658,19 @@ export function createArtworksStore(type) {
      * @param row SvelteTable row
      * @param {string} role User role
      */
-    delete: (row, role) => {
+    delete: async (row, role) => {
       const { collection, key, user_id } = row;
+      const sessionUserId = get(Session)?.user_id;
+      const useAdminDelete =
+        role === 'admin' ||
+        role === 'moderator' ||
+        (user_id && sessionUserId && user_id !== sessionUserId);
 
       // Remove from server
-      if (role === 'admin' || role === 'moderator') {
-        deleteObjectAdmin(user_id, collection, key);
+      if (useAdminDelete) {
+        await deleteObjectAdmin(user_id, collection, key);
       } else {
-        deleteFile(collection, key, user_id);
+        await deleteFile(collection, key, user_id);
       }
 
       // Remove from store
@@ -711,15 +749,7 @@ export function homeGalleryStore(type, isSelfHome = false) {
 
     // Helper method to fetch objects
     async fetchObjects(type, userId, limit) {
-      if (limit !== undefined) {
-        // console.log('type:', type, 'limit:', limit);
-        return listAllObjects(type, userId);
-      } else {
-        // console.log('type:', type, 'limit:', limit);
-        const result = await listObjects(type, userId, limit);
-        // console.log('result: ', result);
-        return result.objects;
-      }
+      return fetchStorageObjects(type, userId, limit);
     },
 
     /** Get a single Artwork by Key */
@@ -732,19 +762,23 @@ export function homeGalleryStore(type, isSelfHome = false) {
         const updatePromises = [];
 
         artworksToUpdate.forEach(async (item, index) => {
-          // Check if artwork already existed, and if so, is it was outdated
+          // Reuse previewUrl only from the in-memory cache when update_time matches;
+          // never trust a stale previewUrl that may have leaked into the raw DB record.
           const existingArtwork = existingArtworks.find((artwork) => artwork.key === item.key);
-          const outdatedArtwork = !!existingArtwork && existingArtwork?.update_time !== item?.update_time;
+          const cachedPreviewUrl =
+            existingArtwork && existingArtwork.update_time === item?.update_time
+              ? existingArtwork.value?.previewUrl
+              : null;
           const artwork = item;
           artwork.permission_read = artwork.permission_read === PERMISSION_READ_PUBLIC;
+          if (artwork.value.url) {
+            artwork.url = artwork.value.url.split('.')[0];
+          }
 
-          // Only get a fresh URL if no previewUrl is available or when it has been updated
-          if (!artwork.value.previewUrl || outdatedArtwork) {
-            if (artwork.value.url) {
-              artwork.url = artwork.value.url.split('.')[0];
-            }
-
-            // Prepare a promise per update that resolves after setting the
+          if (cachedPreviewUrl) {
+            artwork.value.previewUrl = cachedPreviewUrl;
+          } else {
+            // Prepare a promise per update that resolves after setting the previewUrl
             updatePromises.push(
               new Promise((resolveUpdatePromise) => {
                 convertImage(
@@ -807,6 +841,7 @@ export const Other_dier_GalleryStore = homeGalleryStore('dier', false);
 
 // Stores Artworks of user
 const artworksStore = writable([]);
+let latestArtworksLoadId = 0;
 
 export const ArtworksStore = {
   subscribe: artworksStore.subscribe,
@@ -818,46 +853,29 @@ export const ArtworksStore = {
    * @param limit Limit the results from the server
    */
   loadArtworks: async (id, limit) => {
-    const typePromises = [];
-    let loadedArt = [];
-
+    const loadId = ++latestArtworksLoadId;
+    const targetId = id || get(Profile)?.id || get(Session)?.user_id;
     const types = ['drawing', 'video', 'audio', 'stopmotion', 'picture', 'animalchallenge', 'flowerchallenge'];
 
-    types.forEach(async (type) => {
-      // One promise per type..
-      typePromises.push(
-        new Promise((resolveType) => {
-          // A promise to load objects from the server
-          const loadPromise = new Promise((resolve) => {
-            if (limit !== undefined) {
-              listAllObjects(type, id).then((loaded) => resolve(loaded));
-            } else {
-              listObjects(type, id, limit).then((loaded) => resolve(loaded.objects));
-            }
-          });
+    const typeResults = await Promise.all(
+      types.map(async (type) => {
+        const loaded = await fetchStorageObjects(type, targetId, limit);
+        return ArtworksStore.updatePreviewUrls(loaded);
+      })
+    );
 
-          // Objects were loaded, so update the preview URLs
-          loadPromise.then(async (loaded) => {
-            // Execute a Promise in order to update preview URLS
-            ArtworksStore.updatePreviewUrls(loaded).then((updatedLoaded) => {
-              // Add the updated artworks to the loadedArt array
-              loadedArt = [...loadedArt, ...updatedLoaded];
-              // Resolve the Promise for this type
-              resolveType();
-            });
-          });
-        })
-      );
-    });
+    const loadedArt = typeResults
+      .flat()
+      .sort((a, b) => new Date(b.update_time) - new Date(a.update_time));
 
-    // After all typePromises fulfilled, set data into store
-    Promise.all(typePromises).then(() => {
+    if (loadId === latestArtworksLoadId) {
       artworksStore.set(loadedArt);
-    });
+    }
+    return loadedArt;
   },
 
   /** Get a single Artwork by Key */
-  getArtwork: (key) => artworksStore.find((artwork) => artwork.key === key),
+  getArtwork: (key) => get(artworksStore).find((artwork) => artwork.key === key),
 
   /** Update the Preview URLs for images that are new, or have been updated
    * @param artworks Array of artworks (plain JS)
@@ -871,19 +889,23 @@ export const ArtworksStore = {
       const updatePromises = [];
 
       artworksToUpdate.forEach(async (item, index) => {
-        // Check if artwork already existed, and if so, is it was outdated
+        // Reuse previewUrl only from the in-memory cache when update_time matches;
+        // never trust a stale previewUrl that may have leaked into the raw DB record.
         const existingArtwork = existingArtworks.find((artwork) => artwork.key === item.key);
-        const outdatedArtwork = !!existingArtwork && existingArtwork?.update_time !== item?.update_time;
+        const cachedPreviewUrl =
+          existingArtwork && existingArtwork.update_time === item?.update_time
+            ? existingArtwork.value?.previewUrl
+            : null;
         const artwork = item;
         artwork.permission_read = artwork.permission_read === PERMISSION_READ_PUBLIC;
+        if (artwork.value.url) {
+          artwork.url = artwork.value.url.split('.')[0];
+        }
 
-        // Only get a fresh URL if no previewUrl is available or when it has been updated
-        if (!artwork.value.previewUrl || outdatedArtwork) {
-          if (artwork.value.url) {
-            artwork.url = artwork.value.url.split('.')[0];
-          }
-
-          // Prepare a promise per update that resolves after setting the
+        if (cachedPreviewUrl) {
+          artwork.value.previewUrl = cachedPreviewUrl;
+        } else {
+          // Prepare a promise per update that resolves after setting the previewUrl
           updatePromises.push(
             new Promise((resolveUpdatePromise) => {
               convertImage(
@@ -916,19 +938,28 @@ export const ArtworksStore = {
    * @param row SvelteTable row
    * @param state
    */
-  restoreFromTrash: (row, state) => {
-    const { collection, key, value, user_id } = row;
+  restoreFromTrash: async (row, state) => {
+    const { collection, key, value } = row;
 
     // Update on server
-    value.status = state;
-    const pub = true;
-    updateObject(collection, key, value, pub, user_id);
+    const cleanValue = value && typeof value === 'object' ? { ...value, status: state } : value;
+    if (cleanValue && typeof cleanValue === 'object') {
+      delete cleanValue.previewUrl;
+    }
+    const pub = row.permission_read !== undefined ? row.permission_read : true;
+    await saveArtworkObject(row, cleanValue, pub);
+
+    if (value && typeof value === 'object') {
+      value.status = state;
+    }
 
     // Update store
     artworksStore.update((artworks) => {
       const artworksToUpdate = artworks;
-      const artworkIndex = artworks.findIndex((i) => i.key === key);
-      if (artworkIndex) {
+      const artworkIndex = artworks.findIndex(
+        (i) => i.key === key && (!collection || i.collection === collection)
+      );
+      if (artworkIndex > -1) {
         artworksToUpdate[artworkIndex].value.status = state;
       }
       return [...artworksToUpdate];
@@ -940,15 +971,21 @@ export const ArtworksStore = {
    * @param publicRead New read status
    */
   updatePublicRead: async (row, publicRead) => {
-    const { collection, key, value, user_id } = row;
+    const { collection, key, value } = row;
+    const cleanValue = value && typeof value === 'object' ? { ...value } : value;
+    if (cleanValue && typeof cleanValue === 'object') {
+      delete cleanValue.previewUrl;
+    }
 
     // Update on server
-    await updateObject(collection, key, value, publicRead, user_id);
+    await saveArtworkObject(row, cleanValue, publicRead);
 
     // Update on store
     artworksStore.update((artworks) => {
       const artworksToUpdate = artworks;
-      const artworkIndex = artworks.findIndex((artwork) => artwork.key === key);
+      const artworkIndex = artworks.findIndex(
+        (artwork) => artwork.key === key && (!collection || artwork.collection === collection)
+      );
       if (artworkIndex > -1) {
         artworksToUpdate[artworkIndex].permission_read = publicRead;
       }
@@ -960,18 +997,25 @@ export const ArtworksStore = {
    * @param row SvelteTable row
    * @param {string} role User role
    */
-  delete: (row, role) => {
+  delete: async (row, role) => {
     const { collection, key, user_id } = row;
+    const sessionUserId = get(Session)?.user_id;
+    const useAdminDelete =
+      role === 'admin' ||
+      role === 'moderator' ||
+      (user_id && sessionUserId && user_id !== sessionUserId);
 
     // Remove from server
-    if (role === 'admin' || role === 'moderator') {
-      deleteObjectAdmin(user_id, collection, key);
+    if (useAdminDelete) {
+      await deleteObjectAdmin(user_id, collection, key);
     } else {
-      deleteFile(collection, key, user_id);
+      await deleteFile(collection, key, user_id);
     }
 
     // Remove from store
-    artworksStore.update((artworks) => artworks.filter((artwork) => artwork.key !== key));
+    artworksStore.update((artworks) =>
+      artworks.filter((artwork) => !(artwork.key === key && (!collection || artwork.collection === collection)))
+    );
   },
 };
 
@@ -992,27 +1036,11 @@ export const AvatarsStore = {
   },
 
   loadAvatars: async (id, limit) => {
-    // A promise to load objects from the server
-    const loadPromise = new Promise((resolve) => {
-      if (limit !== undefined) {
-        listAllObjects('avatar', id).then((loaded) => {
-          resolve(loaded);
-        });
-      } else {
-        listObjects('avatar', id, limit).then((loaded) => {
-          resolve(loaded.objects);
-        });
-      }
-    });
-
-    // Objects were loaded, so update the preview URLs
-    loadPromise.then(async (loaded) => {
-      // Execute a Promise in order to update preview URLS
-      AvatarsStore.updatePreviewUrls(loaded).then((updatedLoaded) => {
-        // Add the updated artworks to the loadedArt array
-        avatarsStore.set(updatedLoaded);
-      });
-    });
+    const targetId = id || get(Profile)?.id || get(Session)?.user_id;
+    const loaded = await fetchStorageObjects('avatar', targetId, limit);
+    const updatedLoaded = await AvatarsStore.updatePreviewUrls(loaded);
+    avatarsStore.set(updatedLoaded);
+    return updatedLoaded;
   },
 
   /** Update the Preview URLs for images that are new, or have been updated
@@ -1026,18 +1054,22 @@ export const AvatarsStore = {
       const updatePromises = [];
 
       avatarsToUpdate.forEach(async (item, index) => {
-        // Check if avatar already existed, and if so, is it was outdated
+        // Reuse previewUrl only from the in-memory cache when update_time matches;
+        // never trust a stale previewUrl that may have leaked into the raw DB record.
         const existingAvatar = existingAvatars.find((avatar) => avatar.key === item.key);
-        const outdatedAvatar = !!existingAvatar && existingAvatar?.update_time !== item?.update_time;
+        const cachedPreviewUrl =
+          existingAvatar && existingAvatar.update_time === item?.update_time
+            ? existingAvatar.value?.previewUrl
+            : null;
         const avatar = item;
+        if (avatar.value.url) {
+          avatar.url = avatar.value.url.split('.')[0];
+        }
 
-        // Only get a fresh URL if no previewUrl is available or when it has been updated
-        if (!avatar.value.previewUrl || outdatedAvatar) {
-          if (avatar.value.url) {
-            avatar.url = avatar.value.url.split('.')[0];
-          }
-
-          // Prepare a promise per update that resolves after setting the
+        if (cachedPreviewUrl) {
+          avatar.value.previewUrl = cachedPreviewUrl;
+        } else {
+          // Prepare a promise per update that resolves after setting the previewUrl
           updatePromises.push(
             new Promise((resolveUpdatePromise) => {
               convertImage(
@@ -1069,14 +1101,19 @@ export const AvatarsStore = {
    * @param row SvelteTable row
    * @param {string} role User role
    */
-  delete: (row, role) => {
+  delete: async (row, role) => {
     const { collection, key, user_id } = row;
+    const sessionUserId = get(Session)?.user_id;
+    const useAdminDelete =
+      role === 'admin' ||
+      role === 'moderator' ||
+      (user_id && sessionUserId && user_id !== sessionUserId);
 
     // Remove from server
-    if (role === 'admin' || role === 'moderator') {
-      deleteObjectAdmin(user_id, collection, key);
+    if (useAdminDelete) {
+      await deleteObjectAdmin(user_id, collection, key);
     } else {
-      deleteFile(collection, key, user_id);
+      await deleteFile(collection, key, user_id);
     }
 
     // Remove from store
@@ -1095,7 +1132,7 @@ export const myHome = {
   create: async (Home_url) => {
     const type = 'home';
     const profile = get(Profile);
-    const name = profile.meta.Azc;
+    const name = profile?.meta?.Azc;
     const object = await getObject(type, name);
     const makePublic = true;
 
@@ -1123,9 +1160,9 @@ export const myHome = {
         // check for meta.azc because for a while there was a server bug that
         // would return azc and role instead of Azc and Role
         let profileAzc = '';
-        if (profile.meta.Azc) {
+        if (profile?.meta?.Azc) {
           profileAzc = profile.meta.Azc;
-        } else if (profile.meta.azc) {
+        } else if (profile?.meta?.azc) {
           profileAzc = profile.meta.azc;
         } else {
           profileAzc = 'GreenSquare';
@@ -1137,10 +1174,14 @@ export const myHome = {
         dlog('cannot get home: ', err); // TypeError: failed to fetch
       }
       // dlog('getting the localHome.url', localHome);
-      localHome.url = await convertImage(localHome.value.url, DEFAULT_PREVIEW_HEIGHT, DEFAULT_PREVIEW_HEIGHT);
-      // dlog('localHome', localHome);
+      if (localHome) {
+        localHome.url = localHome.value?.url
+          ? await convertImage(localHome.value.url, DEFAULT_PREVIEW_HEIGHT, DEFAULT_PREVIEW_HEIGHT)
+          : '';
+        // dlog('localHome', localHome);
 
-      myHome.set(localHome);
+        myHome.set(localHome);
+      }
     }
     return localHome;
   },

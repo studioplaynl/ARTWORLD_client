@@ -1,14 +1,19 @@
 <script>
   import anime from 'animejs';
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy, createEventDispatcher } from 'svelte';
 
   export let posX = 0;
   export let posY = 0;
   export let element;
-  export let hide = true;
+  export let hide = false;
   export let doubleTap = false;
   export let delay = 0;
-  export let num;
+  export let num = 0;
+
+  const dispatch = createEventDispatcher();
+  let completed = false;
+  let targetEl = null;
+  let startTimer;
 
   const mobile =
     /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
@@ -28,6 +33,13 @@
     ];
 
     cirleKeyframes = [{ scale: 20 }, { scale: 0 }, { scale: 20 }];
+  }
+
+  function complete() {
+    if (completed) return;
+    completed = true;
+    hide = true;
+    dispatch('complete');
   }
 
   function animate() {
@@ -62,18 +74,27 @@
   }
 
   onMount(() => {
-    setTimeout(async () => {
-      const el = document.getElementById(element);
-      if (el) {
-        const pos = el.getBoundingClientRect();
-        if (posX === 0) posX = Number(pos.left) + Number(el.offsetWidth) / 2;
-        if (posY === 0) posY = Number(pos.top) + Number(el.offsetHeight) / 2;
-        el.addEventListener('click', () => {
-          hide = true;
-        });
+    startTimer = setTimeout(() => {
+      targetEl = document.getElementById(element);
+      if (targetEl) {
+        const pos = targetEl.getBoundingClientRect();
+        if (posX === 0) posX = Number(pos.left) + Number(targetEl.offsetWidth) / 2;
+        if (posY === 0) posY = Number(pos.top) + Number(targetEl.offsetHeight) / 2;
+        targetEl.addEventListener('pointerup', complete, { once: true });
+        targetEl.addEventListener('touchend', complete, { once: true });
+        targetEl.addEventListener('click', complete, { once: true });
       }
-      animate();
+      if (!hide) animate();
     }, delay);
+  });
+
+  onDestroy(() => {
+    clearTimeout(startTimer);
+    if (targetEl) {
+      targetEl.removeEventListener('pointerup', complete);
+      targetEl.removeEventListener('touchend', complete);
+      targetEl.removeEventListener('click', complete);
+    }
   });
 </script>
 

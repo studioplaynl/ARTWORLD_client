@@ -7,7 +7,7 @@
   const stopMotionIcon =
     '<img class="icon" src="assets/SHB/svg/AW-icon-square-animation.svg" />';
   const AudioIcon =
-    '<img class="icon" src="assets/SHB/svg/AW-icon-square-music.svg.svg" />';
+    '<img class="icon" src="assets/SHB/svg/AW-icon-square-music.svg" />';
   const videoIcon =
     '<img class="icon" src="assets/SHB/svg/AW-icon-play.svg" />';
   const animalChallengeIcon = '<img class="icon" src="/assets/svg/apps/animalChallenge-icon.svg" />';

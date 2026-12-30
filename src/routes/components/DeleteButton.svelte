@@ -6,102 +6,73 @@
   // eslint-disable-next-line no-unused-vars
   import { dlog } from '../../helpers/debugLog';
 
-  let open = false;
-
   export const col = null;
   export const rowIndex = null;
   export let row;
-  const role = $Profile.meta.Role; // ;
+  $: role = $Profile?.meta?.Role;
   export let isCurrentUser;
   export let removeFromTrash = null;
   export let moveToTrash = null;
   export let store;
 
   let showModal = false;
+  let isDeleting = false;
 
-  const Trash = () => {
-    // dlog('location', $location);
-    /* want to get deletebottom working in case of:
-    * AppGroup.svelte
-    * ProfilePage.svelte
-    * moderator.svelte
-    *
-    * It is working in case of AppGroup.svelte (the first part: of putting the item in the trash)
-    *
-      SendToIsOpen: false
-      collection: "drawing"
-      key: "2023-02-28T12_41_52_GrijsWasbeer"
-      permission_read: true
-      read: 2
-      update_time: "2023-09-08T19:11:33.934561+02:00"
-      url: "drawing/f011a5dc-901a-42c0-9589-587b389d1e3e/0_2023-02-28T12_41_52_GrijsWasbeer"
-      user_id: "f011a5dc-901a-42c0-9589-587b389d1e3e"
-      username: "user11"
-      value:
-      {
-          "url": "drawing/f011a5dc-901a-42c0-9589-587b389d1e3e/0_2023-02-28T12_41_52_GrijsWasbeer.png",
-          "version": "0",
-          "displayname": "GrijsWasbeer",
-          "previewUrl": "https://d1p8yo0yov6nht.cloudfront.net/...."
-      }
+  $: isInTrash = row?.value?.status === OBJECT_STATE_IN_TRASH;
+  $: itemLabel = row?.value?.displayname || row?.key || 'this artwork';
 
-
-
-     * in ProfilePage.svelte the row is:
-     $sortOn: ""
-      collection: "flowerchallenge"
-      create_time: "2023-09-16T13:55:10Z"
-      key: "2023-09-16T13_55_10_GeelKameel"
-      permission_read: true
-      permission_write: 1
-      update_time: "2023-09-16T13:55:10Z"
-      url: "drawing/f011a5dc-901a-42c0-9589-587b389d1e3e/0_2023-09-15T16_07_11_GrijsWaterdraak"
-      user_id: "f011a5dc-901a-42c0-9589-587b389d1e3e"
-      value:
-      {
-      url: 'drawing/f011a5dc-901a-42c0-9589-587b389d1e3e/0_2023-09-15T16_07_11_GrijsWaterdraak.png',
-      version: '0',
-      displayname: 'GeelKameel',
-      previewUrl: 'https://d1p8yo0yov6nht.cloudfront.net/fit-in/1800x…a'}
-      version: "e7bf6aed7cde3ee1168454b2e3cf7786"
-      }
-    */
+  async function Trash() {
     if (
       (role === 'admin' || role === 'moderator') &&
       $location === '/moderator'
     ) {
-      moveToTrash(row);
-    } else {
-      store.restoreFromTrash(row, OBJECT_STATE_IN_TRASH);
-    }
-  };
-
-  function Delete() {
-    showModal = false;
-    if (
-      (role === 'admin' || role === 'moderator') &&
-      $location === '/moderator'
-    ) {
-      removeFromTrash(row);
-    } else {
-      store.delete(row, role);
-      console.log('Delete store: ', store);
+      if (typeof moveToTrash === 'function') {
+        await moveToTrash(row);
+      }
+    } else if (store && typeof store.restoreFromTrash === 'function') {
+      await store.restoreFromTrash(row, OBJECT_STATE_IN_TRASH);
     }
   }
 
-  function handleKeydown(evt) {
-    if (showModal && evt.type === 'keyup' && evt.key === 'Enter') {
-      Delete();
+  async function Delete() {
+    if (
+      (role === 'admin' || role === 'moderator') &&
+      $location === '/moderator'
+    ) {
+      if (typeof removeFromTrash === 'function') {
+        await removeFromTrash(row);
+      }
+    } else if (store && typeof store.delete === 'function') {
+      await store.delete(row, role);
+    }
+  }
+
+  async function confirmAction() {
+    if (isDeleting) return;
+    isDeleting = true;
+    showModal = false;
+    try {
+      if (isInTrash) {
+        await Delete();
+      } else {
+        await Trash();
+      }
+    } finally {
+      isDeleting = false;
     }
   }
 </script>
 
-<svelte:window on:keyup="{handleKeydown}" />
-
 <main>
     {#if isCurrentUser() || role === 'admin' || role === 'moderator'}
-      {#if row.value.status !== OBJECT_STATE_IN_TRASH}
-        <button class="clear-button-styles" on:click="{Trash}">
+      {#if !isInTrash}
+        <button
+          type="button"
+          class="clear-button-styles"
+          on:click="{() => {
+            showModal = true;
+          }}"
+        >
           <img
             class="trash"
             src="/assets/SHB/svg/AW-icon-trashcan.svg"
@@ -110,6 +81,7 @@
         </button>
       {:else}
         <button
+          type="button"
           class="clear-button-styles"
           on:click="{() => {
             showModal = true;
@@ -126,15 +98,40 @@
 
 <ModalDialog bind:showModal>
 	<h2 slot="header">
-		⚠️ DELETE PERMANENTLY ⚠️
+		{#if isInTrash}
+			⚠️ DELETE PERMANENTLY ⚠️
+		{:else}
+			Move to Trash?
+		{/if}
 	</h2>
 
-    <img slot="actionButton"
+	<p slot="dialogText" class="confirm-text">
+		{#if isInTrash}
+			Are you sure you want to permanently delete
+			<strong>{itemLabel}</strong>{#if row?.username} ({row.username}){/if}?
+			This cannot be undone.
+		{:else}
+			Are you sure you want to move
+			<strong>{itemLabel}</strong>{#if row?.username} ({row.username}){/if}
+			to the trash?
+		{/if}
+	</p>
+
+    <button
+      slot="actionButton"
+      type="button"
       class="actionButton"
-      src="/assets/svg/icon/trashcan_red.svg"
-      alt="Permanently delete item"
-      on:click={() => {Delete(); showModal=false;}}
-    />
+      disabled={isDeleting}
+      on:click={confirmAction}
+    >
+      <img
+        class="actionButtonIcon"
+        src={isInTrash
+          ? '/assets/svg/icon/trashcan_red.svg'
+          : '/assets/SHB/svg/AW-icon-trashcan.svg'}
+        alt={isInTrash ? 'Permanently delete item' : 'Move item to trash'}
+      />
+    </button>
 
 </ModalDialog>
 </main>
@@ -145,13 +142,23 @@
     cursor: pointer;
   }
 
-.actionButton {
-  background-color: white;
-  width: 7rem;
-  height: 7rem;
-  border-radius: 50%;
-}
+  .confirm-text {
+    margin: 0.5rem 0 1.25rem;
+    color: #333;
+    white-space: normal;
+    line-height: 1.4;
+  }
 
+  .actionButton {
+    background-color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
 
-    
+  .actionButtonIcon {
+    width: 7rem;
+    height: 7rem;
+    border-radius: 50%;
+  }
 </style>

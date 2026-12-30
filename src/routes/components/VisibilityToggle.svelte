@@ -3,19 +3,36 @@
     OBJECT_STATE_IN_TRASH,
     OBJECT_STATE_REGULAR,
   } from '../../constants';
-  import { Profile } from '../../session';
+  import { Profile, Error as ErrorStore } from '../../session';
 
-  const role = $Profile.meta.Role; // ;
+  $: role = $Profile?.meta?.Role;
   export let row;
   export const col = null;
   export const rowIndex = null;
   export let isCurrentUser;
   export let store;
   const currentUser = isCurrentUser(); // Bool? Of user object?
+  let isUpdating = false;
 
   const change = async () => {
-    row.permission_read = !row.permission_read;
-    store.updatePublicRead(row, row.permission_read);
+    if (isUpdating) return;
+    isUpdating = true;
+    const previousPermission = row.permission_read;
+    const nextPermission = !previousPermission;
+    row.permission_read = nextPermission;
+
+    try {
+      await store.updatePublicRead(row, nextPermission);
+    } catch (err) {
+      row.permission_read = previousPermission;
+      ErrorStore.set(
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to update visibility',
+      );
+    } finally {
+      isUpdating = false;
+    }
   };
 
   function restore() {
@@ -28,19 +45,22 @@
     {#if currentUser || role === 'admin' || role === 'moderator'}
       {#if row.value.status !== OBJECT_STATE_IN_TRASH}
       <!-- toggle visibily -->
-        <button on:click="{change}" on:keydown="{(event) => {if (event.key === 'Enter') change()}}">
-          <img src="{row.permission_read ? '/assets/SHB/svg/AW-icon-visible.svg'
-            : '/assets/SHB/svg/AW-icon-invisible.svg'}"
-          alt="Toggle visibility" />
+        <button type="button" disabled="{isUpdating}" on:click="{change}">
+          <img
+            src="{row.permission_read
+              ? '/assets/SHB/svg/AW-icon-visible.svg'
+              : '/assets/SHB/svg/AW-icon-invisible.svg'}"
+            alt="Toggle visibility" />
         </button>
       {:else}
       <!-- take item out of trash -->
-        <button on:click="{restore}">
-          <img alt="undo trash, restore artwork"
-          class="icon"
-          src="/assets/svg/icon/undo_trashcan.svg"
+        <button type="button" on:click="{restore}">
+          <img
+            alt="undo trash, restore artwork"
+            class="icon"
+            src="/assets/svg/icon/undo_trashcan.svg"
           />
-    </button>
+        </button>
       {/if}
     {/if}
 

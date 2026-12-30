@@ -93,10 +93,11 @@
 
   });
 
-  $: isLoggedIn = $Session !== null && $Profile && $Profile?.username;
-  $: isAdmin = $Profile?.meta?.Role === 'admin';
+  $: isLoggedIn = Boolean($Session !== null && $Profile?.username);
+  $: isAdmin = isLoggedIn && $Profile?.meta?.Role === 'admin';
   $: isModerator =
-    $Profile?.meta?.Role === 'moderator' || $Profile?.meta?.Role === 'admin';
+    isLoggedIn &&
+    ($Profile?.meta?.Role === 'moderator' || $Profile?.meta?.Role === 'admin');
 
   $: {
     if (!isLoggedIn) {
@@ -159,11 +160,11 @@
     }),
     '/update/:user?': wrap({
       component: UpdatePage,
-      conditions: [() => isLoggedIn],
+      conditions: [() => isAdmin],
     }),
     '/users': wrap({
       component: UsersPage,
-      conditions: [() => isLoggedIn],
+      conditions: [() => isAdmin],
     }),
     '/friends': wrap({
       component: FriendsPage,

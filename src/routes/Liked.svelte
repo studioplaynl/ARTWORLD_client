@@ -1,5 +1,5 @@
 <script>
-  import { beforeUpdate, onDestroy } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { Liked } from '../storage';
   import { PlayerPos, PlayerLocation, PlayerUpdate } from './game/playerState';
   import ArtworkLoader from './components/ArtworkLoader.svelte';
@@ -9,104 +9,135 @@
     getAccount,
     getObject,
   } from '../helpers/nakamaHelpers';
-  import { DEFAULT_PREVIEW_HEIGHT } from '../constants';
+  import {
+    DEFAULT_PREVIEW_HEIGHT,
+    STOPMOTION_MAX_FRAMES,
+  } from '../constants';
   import { returnPartsOfArtUrl } from './game/helpers/UrlHelpers';
+  import { dlog } from '../helpers/debugLog';
 
-  let alreadysubbed = false;
-  let unsubscribe;
-  let lastLengthArtworks;
-  let likedArtworks;
   let images = [];
-
-  beforeUpdate(() => {
-    if (!alreadysubbed) subscribeToLiked();
-  });
+  let lastSignature = null;
+  let loadRequestId = 0;
+  let destroyed = false;
+  const convertedUrlCache = new Map();
 
   onDestroy(() => {
-    if (unsubscribe) unsubscribe();
+    destroyed = true;
   });
 
-  function subscribeToLiked() {
-    unsubscribe = Liked.subscribe((value) => {
-      alreadysubbed = true;
+  async function loadLikedImages(likedList) {
+    const requestId = ++loadRequestId;
+    const items = Array.isArray(likedList) ? likedList : [];
 
-      if (lastLengthArtworks !== value.length) {
-        lastLengthArtworks = value.length;
-        images = [];
-        likedArtworks = value;
+    if (items.length === 0) {
+      images = [];
+      return;
+    }
 
-        if (likedArtworks.length > 0) {
-          likedArtworks.forEach(async (liked) => {
-            if (liked.value && liked.value?.url) {
-              const img = await convertImage(
-                liked.value.url,
-                DEFAULT_PREVIEW_HEIGHT,
-              );
+    const results = await Promise.all(
+      items.map(async (liked) => {
+        const url = liked?.value?.url;
+        if (!url) return null;
 
-              images = [
-                ...images,
-                {
-                  img,
-                  url: liked.value.url,
-                  collection: liked.value.collection,
-                },
-              ];
+        try {
+          let img = convertedUrlCache.get(url);
+          if (!img) {
+            img = await convertImage(
+              url,
+              DEFAULT_PREVIEW_HEIGHT,
+              DEFAULT_PREVIEW_HEIGHT * STOPMOTION_MAX_FRAMES,
+            );
+            if (img) {
+              convertedUrlCache.set(url, img);
             }
-          });
+          }
+
+          if (!img) return null;
+
+          return {
+            key: liked.key,
+            img,
+            url,
+            collection: liked.value.collection,
+            likedValue: liked.value,
+          };
+        } catch (err) {
+          dlog('Failed to load liked artwork preview:', url, err);
+          return null;
         }
-      }
-    });
+      }),
+    );
+
+    if (destroyed || requestId !== loadRequestId) return;
+    images = results.filter(Boolean);
+  }
+
+  $: {
+    const items = Array.isArray($Liked) ? $Liked : [];
+    const signature = items
+      .map((item) => `${item?.key || ''}:${item?.value?.url || ''}`)
+      .join('|');
+    if (signature !== lastSignature) {
+      lastSignature = signature;
+      loadLikedImages(items);
+    }
   }
 
   async function handleArtworkClick(row) {
-    const likedArtUrl = row.url;
-    const parts = returnPartsOfArtUrl(likedArtUrl);
+    const likedArtUrl = row?.url;
+    if (!likedArtUrl) return;
 
+    const parts = returnPartsOfArtUrl(likedArtUrl);
     if (parts === null) return;
 
-    const { userId } = parts;
-    const friendAccount = await getAccount(userId);
-    const friendHomeLocation = friendAccount.meta.Azc;
-    const friendHome = await getObject('home', friendHomeLocation, userId);
+    try {
+      const { userId } = parts;
+      const friendAccount = await getAccount(userId);
+      const friendHomeLocation = friendAccount?.meta?.Azc;
+      if (!friendHomeLocation) return;
 
-    PlayerLocation.set({
-      scene: friendHomeLocation,
-    });
+      const friendHome = await getObject('home', friendHomeLocation, userId);
 
-    if (typeof friendHome.value.posX !== 'undefined' && typeof friendHome.value.posY !== 'undefined') {
-      const playerPosX = friendHome.value.posX - 80;
-      const playerPosY = friendHome.value.posY - 100;
+      PlayerLocation.set({
+        scene: friendHomeLocation,
+      });
+
+      const posX = friendHome?.value?.posX;
+      const posY = friendHome?.value?.posY;
 
       PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: playerPosX,
-        y: playerPosY,
-      });
-    } else {
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: -80,
-        y: -100,
-      });
+      if (typeof posX !== 'undefined' && posX !== null && typeof posY !== 'undefined' && posY !== null) {
+        PlayerPos.set({
+          x: posX - 80,
+          y: posY - 100,
+        });
+      } else {
+        PlayerPos.set({
+          x: -80,
+          y: -100,
+        });
+      }
+    } catch (err) {
+      dlog('Failed to navigate to liked artwork home:', err);
     }
   }
 </script>
 
 <div class="liked-container">
-  {#each images as artwork}
+  {#each images as artwork (artwork.key || artwork.url)}
     <div class="artwork-row">
-      <button 
+      <button
         type="button"
         class="artwork-preview"
         on:click={() => handleArtworkClick(artwork)}
-        on:keydown={(e) => e.key === 'Enter' && handleArtworkClick(artwork)}
       >
         <ArtworkLoader
           row={artwork}
           artClickable={false}
         />
       </button>
-      
+
       <ToggleLikeButton row={artwork} />
     </div>
   {/each}
