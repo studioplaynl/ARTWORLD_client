@@ -428,8 +428,31 @@
     }
   }
 
+  // Stop-motion playback state for preview thumbnails
+  let previewAnimTick = 0;
+  let previewFrameCounts = {};
+  const previewAnimTimer = setInterval(() => {
+    previewAnimTick += 1;
+  }, 1000 / STOPMOTION_FPS);
+
+  function handlePreviewLoad(item, event) {
+    const img = event.currentTarget;
+    if (
+      img &&
+      img.naturalHeight > 0 &&
+      img.naturalWidth > img.naturalHeight * 1.3
+    ) {
+      const count = Math.max(
+        2,
+        Math.round(img.naturalWidth / img.naturalHeight),
+      );
+      previewFrameCounts = { ...previewFrameCounts, [rowId(item)]: count };
+    }
+  }
+
   onDestroy(() => {
     stopPlayback();
+    clearInterval(previewAnimTimer);
   });
 
   function isSameRow(item, row) {
@@ -765,6 +788,9 @@
       {@const isSelected = selectedArtIds.has(rowId(item))}
       {@const isLikedByUser1 = likedByUser1Keys.has(item.key)}
       {@const isLikeBusy = likeBusyKeys.has(item.key)}
+      {@const previewFrames = previewFrameCounts[rowId(item)] || 1}
+      {@const previewFrame =
+        previewFrames > 1 ? previewAnimTick % previewFrames : 0}
       <div class="art-row" class:selected={isSelected}>
         <span class="select-col">
           <input
@@ -792,7 +818,11 @@
               <img
                 src={item.previewUrl}
                 alt={item.value?.displayname || 'Preview'}
-                class:spritesheet={isMultiFrameCollection(item.collection)}
+                class:animated-spritesheet={previewFrames > 1}
+                style={previewFrames > 1
+                  ? `--frame-count: ${previewFrames}; --current-frame: ${previewFrame};`
+                  : ''}
+                on:load={(e) => handlePreviewLoad(item, e)}
               />
             {/if}
           </button>
@@ -806,8 +836,14 @@
         <span class="date">
           {formatDate(getItemDate(item))}
         </span>
-        <span class="username">
-          <a href="/#/profile/{item.user_id}">{item.username}</a>
+        <span
+          class="username"
+          title={item.display_name
+            ? `${item.username} (${item.display_name})`
+            : item.username}
+        >
+          <a href="/#/profile/{item.user_id}">{item.username}</a>{#if item.display_name}
+            <span class="display-name">({item.display_name})</span>{/if}
         </span>
         <span class="like">
           <button
@@ -847,6 +883,31 @@
         </span>
       </div>
     {/each}
+  </div>
+
+  <div class="pagination-row">
+    <button
+      class="nav-btn"
+      class:unactive="{!canGoBack}"
+      disabled="{!canGoBack}"
+      aria-label="Previous page"
+      on:click="{() => {
+        if (canGoBack) getArt('back');
+      }}"
+    >
+      &lt;
+    </button>
+    <button
+      class="nav-btn"
+      class:unactive="{!canGoNext}"
+      disabled="{!canGoNext}"
+      aria-label="Next page"
+      on:click="{() => {
+        if (canGoNext) getArt('next');
+      }}"
+    >
+      &gt;
+    </button>
   </div>
 
   {#if CurrentUser || $Profile?.meta?.Role == 'moderator' || $Profile?.meta?.Role == 'admin'}
@@ -917,6 +978,9 @@
         {@const isSelected = selectedTrashIds.has(rowId(item))}
         {@const isLikedByUser1 = likedByUser1Keys.has(item.key)}
         {@const isLikeBusy = likeBusyKeys.has(item.key)}
+        {@const previewFrames = previewFrameCounts[rowId(item)] || 1}
+        {@const previewFrame =
+          previewFrames > 1 ? previewAnimTick % previewFrames : 0}
         <div class="art-row" class:selected={isSelected}>
           <span class="select-col">
             <input
@@ -944,7 +1008,11 @@
                 <img
                   src={item.previewUrl}
                   alt={item.value?.displayname || 'Preview'}
-                  class:spritesheet={isMultiFrameCollection(item.collection)}
+                  class:animated-spritesheet={previewFrames > 1}
+                  style={previewFrames > 1
+                    ? `--frame-count: ${previewFrames}; --current-frame: ${previewFrame};`
+                    : ''}
+                  on:load={(e) => handlePreviewLoad(item, e)}
                 />
               {/if}
             </button>
@@ -958,8 +1026,14 @@
           <span class="date">
             {formatDate(getItemDate(item))}
           </span>
-          <span class="username">
-            <a href="/#/profile/{item.user_id}">{item.username}</a>
+          <span
+            class="username"
+            title={item.display_name
+              ? `${item.username} (${item.display_name})`
+              : item.username}
+          >
+            <a href="/#/profile/{item.user_id}">{item.username}</a>{#if item.display_name}
+              <span class="display-name">({item.display_name})</span>{/if}
           </span>
           <span class="like">
             <button
@@ -1146,7 +1220,8 @@
                 href="/#/profile/{inspectedItem.user_id}"
                 on:click={closeLightbox}
               >
-                {inspectedItem.username || inspectedItem.user_id}
+                {inspectedItem.username || inspectedItem.user_id}{#if inspectedItem.display_name}
+                  ({inspectedItem.display_name}){/if}
               </a>
               <span class="lightbox-dot">&bull;</span>
               <span class="lightbox-collection">{inspectedItem.collection}</span>
@@ -1267,7 +1342,7 @@
 
   .header {
     display: grid;
-    grid-template-columns: 36px 44px 64px 200px 150px 150px 64px 72px 80px 72px;
+    grid-template-columns: 36px 44px 64px 200px 150px 190px 64px 72px 80px 72px;
     padding: 0.5rem;
     background: #f5f5f5;
     font-weight: bold;
@@ -1298,7 +1373,7 @@
 
   .art-row {
     display: grid;
-    grid-template-columns: 36px 44px 64px 200px 150px 150px 64px 72px 80px 72px;
+    grid-template-columns: 36px 44px 64px 200px 150px 190px 64px 72px 80px 72px;
     padding: 0.35rem 0.5rem;
     border-bottom: 1px solid #eee;
     gap: 0.5rem;
@@ -1315,12 +1390,25 @@
     justify-content: center;
   }
 
-  .like-btn {
+  button.like-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 34px;
     height: 34px;
+    background-color: transparent;
+    border: none;
+    padding: 0;
+  }
+
+  button.like-btn:not(:disabled):active,
+  button.like-btn:focus {
+    background-color: transparent;
+  }
+
+  .display-name {
+    color: #666;
+    font-size: 0.85em;
   }
 
   .like-btn img {
@@ -1463,6 +1551,7 @@
   }
 
   .preview-btn {
+    position: relative;
     padding: 0;
     margin: 0;
     border: 1px solid #e5e5e5;
@@ -1488,8 +1577,17 @@
     display: block;
   }
 
-  .preview-btn img.spritesheet {
-    object-position: left center;
+  .preview-btn img.animated-spritesheet {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: calc(100% * var(--frame-count, 1));
+    max-width: none;
+    object-fit: fill;
+    transform: translateX(
+      calc(-100% * var(--current-frame, 0) / var(--frame-count, 1))
+    );
   }
 
   .type-icon img {
@@ -1544,11 +1642,21 @@
     margin: 1rem 0;
   }
 
-  .buttonbox button {
+  .pagination-row {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.75rem 0 1.25rem;
+  }
+
+  .buttonbox button,
+  .pagination-row button {
     margin: 0;
   }
 
-  .buttonbox button.nav-btn {
+  button.nav-btn {
     width: 38px;
     height: 38px;
     padding: 0;
