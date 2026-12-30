@@ -12,6 +12,7 @@
     listAllObjects,
     deleteObjectAdmin,
     updateObjectAdmin,
+    getUsersDisplayNames,
   } from '../../helpers/nakamaHelpers';
   import { Profile, Error as ErrorStore } from '../../session';
   import { ModeratorLiked } from '../../storage';
@@ -204,7 +205,7 @@
     { label: 'Preview', center: false },
     { label: 'Title', center: false },
     { label: 'Date', center: false, isDate: true },
-    { label: 'Username', center: false },
+    { label: 'Name', center: false },
     { label: 'Like', center: true },
     { label: 'Status', center: true },
     { label: 'Download', center: true },
@@ -598,8 +599,24 @@
       return;
     }
 
+    const missingDisplayNameIds = objects
+      .filter((item) => item && item.display_name === undefined && item.user_id)
+      .map((item) => item.user_id);
+
+    let displayNameMap = new Map();
+    if (missingDisplayNameIds.length > 0) {
+      try {
+        displayNameMap = await getUsersDisplayNames(missingDisplayNameIds);
+      } catch {
+        displayNameMap = new Map();
+      }
+    }
+
     const processed = await Promise.all(
       objects.map(async (item) => {
+        if (item.display_name === undefined && item.user_id) {
+          item.display_name = displayNameMap.get(item.user_id) || '';
+        }
         if (item.value?.json) item.url = item.value.json.split('.')[0];
         if (item.value?.url) item.url = item.value.url.split('.')[0];
         item.permission_read = item.permission_read === PERMISSION_READ_PUBLIC;

@@ -387,6 +387,22 @@ export async function getAccount(id) {
   return user;
 }
 
+export async function getUsersDisplayNames(userIds) {
+  const uniqueIds = [...new Set((userIds || []).filter(Boolean))];
+  const map = new Map();
+  if (uniqueIds.length === 0) return map;
+
+  const session = get(Session);
+  const res = await client.getUsers(session, uniqueIds);
+  const users = Array.isArray(res?.users) ? res.users : [];
+  for (const user of users) {
+    if (user?.id) {
+      map.set(user.id, user.display_name || '');
+    }
+  }
+  return map;
+}
+
 export async function getFullAccount(id) {
   const rpcid = 'get_full_account';
   const session = get(Session);
