@@ -1,11 +1,7 @@
 <script>
   import { onDestroy } from 'svelte';
   import { push } from 'svelte-spa-router';
-  import {
-    PERMISSION_READ_PUBLIC,
-    STOPMOTION_FPS,
-    STOPMOTION_MAX_FRAMES,
-  } from '../../constants';
+  import { PERMISSION_READ_PUBLIC, STOPMOTION_FPS, STOPMOTION_MAX_FRAMES } from '../../constants';
   import {
     convertImage,
     getFile,
@@ -84,17 +80,11 @@
   let likeBusyKeys = new Set();
 
   $: likedByUser1Keys = new Set(
-    Array.isArray($ModeratorLiked)
-      ? $ModeratorLiked.map((item) => item?.key).filter(Boolean)
-      : [],
+    Array.isArray($ModeratorLiked) ? $ModeratorLiked.map((item) => item?.key).filter(Boolean) : []
   );
 
   ModeratorLiked.get(true).catch((err) => {
-    ErrorStore.set(
-      typeof err === 'string'
-        ? err
-        : err?.message || 'Failed to load user1 likes',
-    );
+    ErrorStore.set(typeof err === 'string' ? err : err?.message || 'Failed to load user1 likes');
   });
 
   // Bulk selection & confirmation state
@@ -109,16 +99,12 @@
   }
 
   $: selectedArtRows = art.filter((item) => selectedArtIds.has(rowId(item)));
-  $: selectedTrashRows = trash.filter((item) =>
-    selectedTrashIds.has(rowId(item)),
-  );
+  $: selectedTrashRows = trash.filter((item) => selectedTrashIds.has(rowId(item)));
   $: allArtSelected = art.length > 0 && selectedArtRows.length === art.length;
   $: someArtSelected = selectedArtRows.length > 0 && !allArtSelected;
-  $: allTrashSelected =
-    trash.length > 0 && selectedTrashRows.length === trash.length;
+  $: allTrashSelected = trash.length > 0 && selectedTrashRows.length === trash.length;
   $: someTrashSelected = selectedTrashRows.length > 0 && !allTrashSelected;
-  $: bulkTargetRows =
-    bulkAction === 'trash' ? selectedArtRows : selectedTrashRows;
+  $: bulkTargetRows = bulkAction === 'trash' ? selectedArtRows : selectedTrashRows;
 
   function toggleArtSelection(item) {
     const id = rowId(item);
@@ -204,16 +190,13 @@
     { label: 'Type', center: true },
     { label: 'Preview', center: false },
     { label: 'Title', center: false },
-    { label: 'Date', center: false, sortKey: 'date' },
-    { label: 'Username', center: false, sortKey: 'username' },
-    { label: 'Name', center: false, sortKey: 'display_name' },
+    { label: 'Date', center: false, isDate: true },
+    { label: 'Name', center: false },
     { label: 'Like', center: true },
     { label: 'Status', center: true },
     { label: 'Download', center: true },
     { label: 'Delete', center: true },
   ];
-
-  $: isTextSort = sortBy === 'username' || sortBy === 'display_name';
 
   function pad2(n) {
     return n < 10 ? `0${n}` : `${n}`;
@@ -224,7 +207,7 @@
     const d = new Date(timestamp);
     if (Number.isNaN(d.getTime())) return '—';
     return `${pad2(d.getHours())}:${pad2(d.getMinutes())} ${pad2(d.getDate())}/${pad2(
-      d.getMonth() + 1,
+      d.getMonth() + 1
     )}/${d.getFullYear()}`;
   }
 
@@ -237,36 +220,37 @@
   }
 
   function getSortTimestamp(item, field) {
-    const raw = field === 'create_time'
-      ? (item?.create_time || item?.update_time)
-      : item?.update_time;
+    const raw = field === 'create_time' ? item?.create_time || item?.update_time : item?.update_time;
     if (!raw) return 0;
     const ms = new Date(raw).getTime();
     return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  function compareNatural(a, b) {
+    return (a || '').localeCompare(b || '', undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
   }
 
   function sortRows(rows, field, dir) {
     const factor = dir === 'asc' ? 1 : -1;
     if (field === 'username') {
       return [...rows].sort((a, b) => {
-        const ua = (a?.username || '').toLowerCase();
-        const ub = (b?.username || '').toLowerCase();
-        const cmp = ua.localeCompare(ub);
+        const cmp = compareNatural(a?.username, b?.username);
         if (cmp !== 0) return cmp * factor;
         return getSortTimestamp(b, 'update_time') - getSortTimestamp(a, 'update_time');
       });
     }
     if (field === 'display_name') {
       return [...rows].sort((a, b) => {
-        const da = (a?.display_name || '').trim().toLowerCase();
-        const db = (b?.display_name || '').trim().toLowerCase();
+        const da = (a?.display_name || '').trim();
+        const db = (b?.display_name || '').trim();
         if (!da && db) return 1;
         if (da && !db) return -1;
-        const cmp = da.localeCompare(db);
+        const cmp = compareNatural(da, db);
         if (cmp !== 0) return cmp * factor;
-        return (a?.username || '')
-          .toLowerCase()
-          .localeCompare((b?.username || '').toLowerCase());
+        return compareNatural(a?.username, b?.username);
       });
     }
     return [...rows].sort(
@@ -299,11 +283,7 @@
         await ModeratorLiked.create(item.key, buildModeratorLikePayload(item));
       }
     } catch (err) {
-      ErrorStore.set(
-        typeof err === 'string'
-          ? err
-          : err?.message || 'Failed to update user1 like',
-      );
+      ErrorStore.set(typeof err === 'string' ? err : err?.message || 'Failed to update user1 like');
     } finally {
       const doneBusy = new Set(likeBusyKeys);
       doneBusy.delete(item.key);
@@ -316,11 +296,7 @@
   }
 
   function isMultiFrameCollection(collection) {
-    return (
-      collection === 'stopmotion' ||
-      collection === 'animalchallenge' ||
-      collection === 'avatar'
-    );
+    return collection === 'stopmotion' || collection === 'animalchallenge' || collection === 'avatar';
   }
 
   function stopPlayback() {
@@ -386,12 +362,7 @@
     try {
       let url = '';
       if (item?.value?.url) {
-        url = await convertImage(
-          item.value.url,
-          512,
-          512 * STOPMOTION_MAX_FRAMES,
-          'png',
-        );
+        url = await convertImage(item.value.url, 512, 512 * STOPMOTION_MAX_FRAMES, 'png');
         if (!url) {
           url = await getFile(item.value.url);
         }
@@ -404,10 +375,7 @@
       }
     } catch (err) {
       if (reqId !== lightboxRequestId) return;
-      inspectedError =
-        typeof err === 'string'
-          ? err
-          : err?.message || 'Failed to load full-size artwork.';
+      inspectedError = typeof err === 'string' ? err : err?.message || 'Failed to load full-size artwork.';
     } finally {
       if (reqId === lightboxRequestId) {
         inspectedLoading = false;
@@ -463,15 +431,8 @@
 
   function handlePreviewLoad(item, event) {
     const img = event.currentTarget;
-    if (
-      img &&
-      img.naturalHeight > 0 &&
-      img.naturalWidth > img.naturalHeight * 1.3
-    ) {
-      const count = Math.max(
-        2,
-        Math.round(img.naturalWidth / img.naturalHeight),
-      );
+    if (img && img.naturalHeight > 0 && img.naturalWidth > img.naturalHeight * 1.3) {
+      const count = Math.max(2, Math.round(img.naturalWidth / img.naturalHeight));
       previewFrameCounts = { ...previewFrameCounts, [rowId(item)]: count };
     }
   }
@@ -482,12 +443,7 @@
   });
 
   function isSameRow(item, row) {
-    return (
-      Boolean(item) &&
-      item.key === row.key &&
-      item.user_id === row.user_id &&
-      item.collection === row.collection
-    );
+    return Boolean(item) && item.key === row.key && item.user_id === row.user_id && item.collection === row.collection;
   }
 
   async function removeFromTrash(row) {
@@ -500,11 +456,7 @@
         selectedTrashIds = next;
       }
     } catch (err) {
-      ErrorStore.set(
-        typeof err === 'string'
-          ? err
-          : err?.message || 'Failed to delete artwork',
-      );
+      ErrorStore.set(typeof err === 'string' ? err : err?.message || 'Failed to delete artwork');
     }
   }
 
@@ -512,13 +464,7 @@
     const updatedValue = { ...row.value, status: 'trash' };
     delete updatedValue.previewUrl;
     try {
-      const result = await updateObjectAdmin(
-        row.user_id,
-        row.collection,
-        row.key,
-        updatedValue,
-        row.permission_read,
-      );
+      const result = await updateObjectAdmin(row.user_id, row.collection, row.key, updatedValue, row.permission_read);
       if (!result || result.status !== 'succes') {
         return;
       }
@@ -531,11 +477,7 @@
         selectedArtIds = next;
       }
     } catch (err) {
-      ErrorStore.set(
-        typeof err === 'string'
-          ? err
-          : err?.message || 'Failed to move artwork to trash',
-      );
+      ErrorStore.set(typeof err === 'string' ? err : err?.message || 'Failed to move artwork to trash');
     }
   }
 
@@ -543,13 +485,7 @@
     const updatedValue = { ...row.value, status: '' };
     delete updatedValue.previewUrl;
     try {
-      const result = await updateObjectAdmin(
-        row.user_id,
-        row.collection,
-        row.key,
-        updatedValue,
-        row.permission_read,
-      );
+      const result = await updateObjectAdmin(row.user_id, row.collection, row.key, updatedValue, row.permission_read);
       if (!result || result.status !== 'succes') {
         return;
       }
@@ -562,11 +498,7 @@
         selectedTrashIds = next;
       }
     } catch (err) {
-      ErrorStore.set(
-        typeof err === 'string'
-          ? err
-          : err?.message || 'Failed to restore artwork',
-      );
+      ErrorStore.set(typeof err === 'string' ? err : err?.message || 'Failed to restore artwork');
     }
   }
 
@@ -593,33 +525,18 @@
 
     let objects;
     try {
-      objects = await listAllObjects(
-        SelectedApp,
-        undefined,
-        limit,
-        requestCursor,
-        sortBy,
-        sortDir,
-      );
+      objects = await listAllObjects(SelectedApp, undefined, limit, requestCursor, sortBy, sortDir);
     } catch (err) {
       if (requestId !== activeRequestId) return;
-      ErrorStore.set(
-        typeof err === 'string'
-          ? err
-          : err?.message || 'Failed to load artworks',
-      );
+      ErrorStore.set(typeof err === 'string' ? err : err?.message || 'Failed to load artworks');
       return;
     }
 
     if (requestId !== activeRequestId) return;
 
-    const isOffsetSort = sortBy === 'username' || sortBy === 'display_name';
     const nextPageCursor =
       Array.isArray(objects) && objects.length >= limit
-        ? isOffsetSort
-          ? (Number(requestCursor) || 0) + objects.length
-          : (objects[objects.length - 1]?.[sortBy] ||
-            objects[objects.length - 1]?.update_time)
+        ? objects[objects.length - 1]?.[sortBy] || objects[objects.length - 1]?.update_time
         : undefined;
 
     if (!Array.isArray(objects)) {
@@ -650,12 +567,7 @@
         item.permission_read = item.permission_read === PERMISSION_READ_PUBLIC;
         try {
           if (isMultiFrameCollection(item.collection)) {
-            item.previewUrl = await convertImage(
-              item.value?.url,
-              64,
-              64 * STOPMOTION_MAX_FRAMES,
-              'png',
-            );
+            item.previewUrl = await convertImage(item.value?.url, 64, 64 * STOPMOTION_MAX_FRAMES, 'png');
           } else {
             item.previewUrl = await convertImage(item.value?.url, '64', '64');
           }
@@ -663,7 +575,7 @@
           item.previewUrl = '';
         }
         return item;
-      }),
+      })
     );
 
     if (requestId !== activeRequestId) return;
@@ -692,37 +604,13 @@
     getArt();
   }
 
-  function changeSort(nextBy, nextDir) {
-    const defaultDir =
-      nextBy === 'username' || nextBy === 'display_name' ? 'asc' : 'desc';
-    const resolvedDir =
-      nextDir !== undefined
-        ? nextDir
-        : sortBy === nextBy
-          ? sortDir
-          : defaultDir;
-    if (sortBy === nextBy && sortDir === resolvedDir) return;
+  function changeSort(nextBy, nextDir = sortDir) {
+    if (sortBy === nextBy && sortDir === nextDir) return;
     sortBy = nextBy;
-    sortDir = resolvedDir;
+    sortDir = nextDir;
     cursorHistory = [undefined];
     nextCursor = undefined;
     getArt();
-  }
-
-  function handleHeaderSort(sortKey) {
-    if (sortKey === 'date') {
-      if (sortBy === 'update_time' || sortBy === 'create_time') {
-        toggleSortDir();
-      } else {
-        changeSort('update_time', 'desc');
-      }
-      return;
-    }
-    if (sortBy === sortKey) {
-      toggleSortDir();
-    } else {
-      changeSort(sortKey, 'asc');
-    }
   }
 
   function toggleSortDir() {
@@ -738,33 +626,33 @@
     <div class="buttonbox">
       <button
         class="nav-btn"
-        class:unactive="{!canGoBack}"
-        disabled="{!canGoBack}"
+        class:unactive={!canGoBack}
+        disabled={!canGoBack}
         aria-label="Previous page"
-        on:click="{() => {
+        on:click={() => {
           if (canGoBack) getArt('back');
-        }}"
+        }}
       >
         &lt;
       </button>
       {#each APP_TABS as tab (tab.id)}
         <button
-          class:unactive="{SelectedApp !== tab.id}"
-          on:click="{() => {
+          class:unactive={SelectedApp !== tab.id}
+          on:click={() => {
             handleChange(tab.id);
-          }}"
+          }}
         >
           {tab.label}
         </button>
       {/each}
       <button
         class="nav-btn"
-        class:unactive="{!canGoNext}"
-        disabled="{!canGoNext}"
+        class:unactive={!canGoNext}
+        disabled={!canGoNext}
         aria-label="Next page"
-        on:click="{() => {
+        on:click={() => {
           if (canGoNext) getArt('next');
-        }}"
+        }}
       >
         &gt;
       </button>
@@ -788,298 +676,53 @@
       >
         Creation date
       </button>
-      <button
-        type="button"
-        class="sort-btn"
-        class:unactive={sortBy !== 'username'}
-        on:click={() => changeSort('username')}
-      >
-        Username
-      </button>
-      <button
-        type="button"
-        class="sort-btn"
-        class:unactive={sortBy !== 'display_name'}
-        on:click={() => changeSort('display_name')}
-      >
-        Name
-      </button>
-      <button
-        type="button"
-        class="sort-btn sort-dir-btn"
-        on:click={toggleSortDir}
-        aria-label="Toggle sort direction"
-      >
-        {#if isTextSort}
-          {sortDir === 'asc' ? 'A–Z ↑' : 'Z–A ↓'}
-        {:else}
-          {sortDir === 'desc' ? 'Newest ↓' : 'Oldest ↑'}
-        {/if}
+      <button type="button" class="sort-btn sort-dir-btn" on:click={toggleSortDir} aria-label="Toggle sort direction">
+        {sortDir === 'desc' ? 'Newest ↓' : 'Oldest ↑'}
       </button>
     </div>
 
-  {#if selectedArtRows.length > 0}
-    <div class="bulk-bar">
-      <span class="bulk-count">{selectedArtRows.length} selected</span>
-      <button
-        type="button"
-        class="bulk-btn bulk-danger"
-        disabled={isBulkProcessing}
-        on:click={() => openBulkModal('trash')}
-      >
-        Move {selectedArtRows.length} to Trash
-      </button>
-      <button
-        type="button"
-        class="bulk-btn bulk-secondary"
-        disabled={isBulkProcessing}
-        on:click={() => {
-          selectedArtIds = new Set();
-        }}
-      >
-        Clear selection
-      </button>
-    </div>
-  {/if}
-
-  <div class="art-list">
-    <div class="header">
-      <span class="select-col">
-        <input
-          type="checkbox"
-          class="row-checkbox"
-          checked={allArtSelected}
-          indeterminate={someArtSelected}
-          disabled={art.length === 0 || isBulkProcessing}
-          aria-label="Select all artworks on this page"
-          on:change={toggleAllArt}
-        />
-      </span>
-      {#each columns as column}
-        {#if column.sortKey === 'date'}
-          <button
-            type="button"
-            class="header-sort-btn"
-            on:click={() => handleHeaderSort('date')}
-            title="Sort by date"
-          >
-            {sortBy === 'create_time' ? 'Created' : 'Modified'}
-            {#if sortBy === 'update_time' || sortBy === 'create_time'}
-              {sortDir === 'desc' ? '↓' : '↑'}
-            {/if}
-          </button>
-        {:else if column.sortKey}
-          <button
-            type="button"
-            class="header-sort-btn"
-            on:click={() => handleHeaderSort(column.sortKey)}
-            title="Sort by {column.label}"
-          >
-            {column.label}
-            {#if sortBy === column.sortKey}
-              {sortDir === 'asc' ? '↑' : '↓'}
-            {/if}
-          </button>
-        {:else}
-          <span class:center-col={column.center}>{column.label}</span>
-        {/if}
-      {/each}
-    </div>
-
-    {#each art as item (`${item.user_id}:${item.collection}:${item.key}`)}
-      {@const typeIcon = getTypeIcon(item.collection)}
-      {@const isSelected = selectedArtIds.has(rowId(item))}
-      {@const isLikedByUser1 = likedByUser1Keys.has(item.key)}
-      {@const isLikeBusy = likeBusyKeys.has(item.key)}
-      {@const previewFrames = previewFrameCounts[rowId(item)] || 1}
-      {@const previewFrame =
-        previewFrames > 1 ? previewAnimTick % previewFrames : 0}
-      <div class="art-row" class:selected={isSelected}>
-        <span class="select-col">
-          <input
-            type="checkbox"
-            class="row-checkbox"
-            checked={isSelected}
-            disabled={isBulkProcessing}
-            aria-label="Select {item.value?.displayname || item.key}"
-            on:change={() => toggleArtSelection(item)}
-          />
-        </span>
-        <span class="type-icon">
-          {#if typeIcon}
-            <img class="icon" src={typeIcon.src} alt={typeIcon.alt} />
-          {/if}
-        </span>
-        <span class="preview">
-          <button
-            type="button"
-            class="preview-btn"
-            on:click={() => openLightbox(item)}
-            aria-label="Inspect {item.value?.displayname || 'artwork'}"
-          >
-            {#if item.previewUrl}
-              <img
-                src={item.previewUrl}
-                alt={item.value?.displayname || 'Preview'}
-                class:animated-spritesheet={previewFrames > 1}
-                style={previewFrames > 1
-                  ? `--frame-count: ${previewFrames}; --current-frame: ${previewFrame};`
-                  : ''}
-                on:load={(e) => handlePreviewLoad(item, e)}
-              />
-            {/if}
-          </button>
-        </span>
-        <span class="title">
-          <NameEdit
-            row={item}
-            isCurrentUser={isCurrentUser}
-          />
-        </span>
-        <span class="date">
-          {formatDate(getItemDate(item))}
-        </span>
-        <span class="username" title={item.username || ''}>
-          <a href="/#/profile/{item.user_id}">{item.username}</a>
-        </span>
-        <span class="name" title={item.display_name || ''}>
-          {item.display_name || ''}
-        </span>
-        <span class="like">
-          <button
-            type="button"
-            class="clear-button-styles like-btn"
-            disabled={isLikeBusy}
-            aria-pressed={isLikedByUser1}
-            title={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
-            aria-label={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
-            on:click={() => toggleModeratorLike(item)}
-          >
-            <img
-              src={isLikedByUser1
-                ? 'assets/SHB/svg/AW-icon-heart-full-red.svg'
-                : 'assets/SHB/svg/AW-icon-heart.svg'}
-              alt={isLikedByUser1 ? 'Liked by user1' : 'Not liked by user1'}
-            />
-          </button>
-        </span>
-        <span class="status">
-          <StatusComp
-            row={item}
-            moveToArt={moveToArt}
-            isCurrentUser={isCurrentUser}
-          />
-        </span>
-        <span class="download">
-          <DownloadComp row={item} />
-        </span>
-        <span class="delete">
-          <DeleteComp
-            row={item}
-            removeFromTrash={removeFromTrash}
-            moveToTrash={moveToTrash}
-            isCurrentUser={isCurrentUser}
-          />
-        </span>
-      </div>
-    {/each}
-  </div>
-
-  <div class="pagination-row">
-    <button
-      class="nav-btn"
-      class:unactive="{!canGoBack}"
-      disabled="{!canGoBack}"
-      aria-label="Previous page"
-      on:click="{() => {
-        if (canGoBack) getArt('back');
-      }}"
-    >
-      &lt;
-    </button>
-    <button
-      class="nav-btn"
-      class:unactive="{!canGoNext}"
-      disabled="{!canGoNext}"
-      aria-label="Next page"
-      on:click="{() => {
-        if (canGoNext) getArt('next');
-      }}"
-    >
-      &gt;
-    </button>
-  </div>
-
-  {#if CurrentUser || $Profile?.meta?.Role == 'moderator' || $Profile?.meta?.Role == 'admin'}
-    <h1>Prullenmand</h1>
-    {#if selectedTrashRows.length > 0}
+    {#if selectedArtRows.length > 0}
       <div class="bulk-bar">
-        <span class="bulk-count">{selectedTrashRows.length} selected</span>
+        <span class="bulk-count">{selectedArtRows.length} selected</span>
         <button
           type="button"
           class="bulk-btn bulk-danger"
           disabled={isBulkProcessing}
-          on:click={() => openBulkModal('delete')}
+          on:click={() => openBulkModal('trash')}
         >
-          Permanently Delete {selectedTrashRows.length}
-        </button>
-        <button
-          type="button"
-          class="bulk-btn"
-          disabled={isBulkProcessing}
-          on:click={() => openBulkModal('restore')}
-        >
-          Restore {selectedTrashRows.length}
+          Move {selectedArtRows.length} to Trash
         </button>
         <button
           type="button"
           class="bulk-btn bulk-secondary"
           disabled={isBulkProcessing}
           on:click={() => {
-            selectedTrashIds = new Set();
+            selectedArtIds = new Set();
           }}
         >
           Clear selection
         </button>
       </div>
     {/if}
+
     <div class="art-list">
       <div class="header">
         <span class="select-col">
           <input
             type="checkbox"
             class="row-checkbox"
-            checked={allTrashSelected}
-            indeterminate={someTrashSelected}
-            disabled={trash.length === 0 || isBulkProcessing}
-            aria-label="Select all trashed artworks on this page"
-            on:change={toggleAllTrash}
+            checked={allArtSelected}
+            indeterminate={someArtSelected}
+            disabled={art.length === 0 || isBulkProcessing}
+            aria-label="Select all artworks on this page"
+            on:change={toggleAllArt}
           />
         </span>
         {#each columns as column}
-          {#if column.sortKey === 'date'}
-            <button
-              type="button"
-              class="header-sort-btn"
-              on:click={() => handleHeaderSort('date')}
-              title="Sort by date"
-            >
+          {#if column.isDate}
+            <button type="button" class="header-sort-btn" on:click={toggleSortDir} title="Toggle sort direction">
               {sortBy === 'create_time' ? 'Created' : 'Modified'}
-              {#if sortBy === 'update_time' || sortBy === 'create_time'}
-                {sortDir === 'desc' ? '↓' : '↑'}
-              {/if}
-            </button>
-          {:else if column.sortKey}
-            <button
-              type="button"
-              class="header-sort-btn"
-              on:click={() => handleHeaderSort(column.sortKey)}
-              title="Sort by {column.label}"
-            >
-              {column.label}
-              {#if sortBy === column.sortKey}
-                {sortDir === 'asc' ? '↑' : '↓'}
-              {/if}
+              {sortDir === 'desc' ? '↓' : '↑'}
             </button>
           {:else}
             <span class:center-col={column.center}>{column.label}</span>
@@ -1087,14 +730,13 @@
         {/each}
       </div>
 
-      {#each trash as item (`${item.user_id}:${item.collection}:${item.key}`)}
+      {#each art as item (`${item.user_id}:${item.collection}:${item.key}`)}
         {@const typeIcon = getTypeIcon(item.collection)}
-        {@const isSelected = selectedTrashIds.has(rowId(item))}
+        {@const isSelected = selectedArtIds.has(rowId(item))}
         {@const isLikedByUser1 = likedByUser1Keys.has(item.key)}
         {@const isLikeBusy = likeBusyKeys.has(item.key)}
         {@const previewFrames = previewFrameCounts[rowId(item)] || 1}
-        {@const previewFrame =
-          previewFrames > 1 ? previewAnimTick % previewFrames : 0}
+        {@const previewFrame = previewFrames > 1 ? previewAnimTick % previewFrames : 0}
         <div class="art-row" class:selected={isSelected}>
           <span class="select-col">
             <input
@@ -1103,7 +745,7 @@
               checked={isSelected}
               disabled={isBulkProcessing}
               aria-label="Select {item.value?.displayname || item.key}"
-              on:change={() => toggleTrashSelection(item)}
+              on:change={() => toggleArtSelection(item)}
             />
           </span>
           <span class="type-icon">
@@ -1123,28 +765,21 @@
                   src={item.previewUrl}
                   alt={item.value?.displayname || 'Preview'}
                   class:animated-spritesheet={previewFrames > 1}
-                  style={previewFrames > 1
-                    ? `--frame-count: ${previewFrames}; --current-frame: ${previewFrame};`
-                    : ''}
+                  style={previewFrames > 1 ? `--frame-count: ${previewFrames}; --current-frame: ${previewFrame};` : ''}
                   on:load={(e) => handlePreviewLoad(item, e)}
                 />
               {/if}
             </button>
           </span>
           <span class="title">
-            <NameEdit
-              row={item}
-              isCurrentUser={isCurrentUser}
-            />
+            <NameEdit row={item} {isCurrentUser} />
           </span>
           <span class="date">
             {formatDate(getItemDate(item))}
           </span>
-          <span class="username" title={item.username || ''}>
-            <a href="/#/profile/{item.user_id}">{item.username}</a>
-          </span>
-          <span class="name" title={item.display_name || ''}>
-            {item.display_name || ''}
+          <span class="username" title={item.display_name ? `${item.username} (${item.display_name})` : item.username}>
+            <a href="/#/profile/{item.user_id}">{item.username}</a>{#if item.display_name}
+              <span class="display-name">({item.display_name})</span>{/if}
           </span>
           <span class="like">
             <button
@@ -1157,66 +792,220 @@
               on:click={() => toggleModeratorLike(item)}
             >
               <img
-                src={isLikedByUser1
-                  ? 'assets/SHB/svg/AW-icon-heart-full-red.svg'
-                  : 'assets/SHB/svg/AW-icon-heart.svg'}
+                src={isLikedByUser1 ? 'assets/SHB/svg/AW-icon-heart-full-red.svg' : 'assets/SHB/svg/AW-icon-heart.svg'}
                 alt={isLikedByUser1 ? 'Liked by user1' : 'Not liked by user1'}
               />
             </button>
           </span>
           <span class="status">
-            <StatusComp
-              row={item}
-              moveToArt={moveToArt}
-              isCurrentUser={isCurrentUser}
-            />
+            <StatusComp row={item} {moveToArt} {isCurrentUser} />
           </span>
           <span class="download">
             <DownloadComp row={item} />
           </span>
           <span class="delete">
-            <DeleteComp
-              row={item}
-              removeFromTrash={removeFromTrash}
-              moveToTrash={moveToTrash}
-              isCurrentUser={isCurrentUser}
-            />
+            <DeleteComp row={item} {removeFromTrash} {moveToTrash} {isCurrentUser} />
           </span>
         </div>
       {/each}
     </div>
-  {/if}
+
+    <div class="pagination-row">
+      <button
+        class="nav-btn"
+        class:unactive={!canGoBack}
+        disabled={!canGoBack}
+        aria-label="Previous page"
+        on:click={() => {
+          if (canGoBack) getArt('back');
+        }}
+      >
+        &lt;
+      </button>
+      <button
+        class="nav-btn"
+        class:unactive={!canGoNext}
+        disabled={!canGoNext}
+        aria-label="Next page"
+        on:click={() => {
+          if (canGoNext) getArt('next');
+        }}
+      >
+        &gt;
+      </button>
+    </div>
+
+    {#if CurrentUser || $Profile?.meta?.Role == 'moderator' || $Profile?.meta?.Role == 'admin'}
+      <h1>Prullenmand</h1>
+      {#if selectedTrashRows.length > 0}
+        <div class="bulk-bar">
+          <span class="bulk-count">{selectedTrashRows.length} selected</span>
+          <button
+            type="button"
+            class="bulk-btn bulk-danger"
+            disabled={isBulkProcessing}
+            on:click={() => openBulkModal('delete')}
+          >
+            Permanently Delete {selectedTrashRows.length}
+          </button>
+          <button type="button" class="bulk-btn" disabled={isBulkProcessing} on:click={() => openBulkModal('restore')}>
+            Restore {selectedTrashRows.length}
+          </button>
+          <button
+            type="button"
+            class="bulk-btn bulk-secondary"
+            disabled={isBulkProcessing}
+            on:click={() => {
+              selectedTrashIds = new Set();
+            }}
+          >
+            Clear selection
+          </button>
+        </div>
+      {/if}
+      <div class="art-list">
+        <div class="header">
+          <span class="select-col">
+            <input
+              type="checkbox"
+              class="row-checkbox"
+              checked={allTrashSelected}
+              indeterminate={someTrashSelected}
+              disabled={trash.length === 0 || isBulkProcessing}
+              aria-label="Select all trashed artworks on this page"
+              on:change={toggleAllTrash}
+            />
+          </span>
+          {#each columns as column}
+            {#if column.isDate}
+              <button type="button" class="header-sort-btn" on:click={toggleSortDir} title="Toggle sort direction">
+                {sortBy === 'create_time' ? 'Created' : 'Modified'}
+                {sortDir === 'desc' ? '↓' : '↑'}
+              </button>
+            {:else}
+              <span class:center-col={column.center}>{column.label}</span>
+            {/if}
+          {/each}
+        </div>
+
+        {#each trash as item (`${item.user_id}:${item.collection}:${item.key}`)}
+          {@const typeIcon = getTypeIcon(item.collection)}
+          {@const isSelected = selectedTrashIds.has(rowId(item))}
+          {@const isLikedByUser1 = likedByUser1Keys.has(item.key)}
+          {@const isLikeBusy = likeBusyKeys.has(item.key)}
+          {@const previewFrames = previewFrameCounts[rowId(item)] || 1}
+          {@const previewFrame = previewFrames > 1 ? previewAnimTick % previewFrames : 0}
+          <div class="art-row" class:selected={isSelected}>
+            <span class="select-col">
+              <input
+                type="checkbox"
+                class="row-checkbox"
+                checked={isSelected}
+                disabled={isBulkProcessing}
+                aria-label="Select {item.value?.displayname || item.key}"
+                on:change={() => toggleTrashSelection(item)}
+              />
+            </span>
+            <span class="type-icon">
+              {#if typeIcon}
+                <img class="icon" src={typeIcon.src} alt={typeIcon.alt} />
+              {/if}
+            </span>
+            <span class="preview">
+              <button
+                type="button"
+                class="preview-btn"
+                on:click={() => openLightbox(item)}
+                aria-label="Inspect {item.value?.displayname || 'artwork'}"
+              >
+                {#if item.previewUrl}
+                  <img
+                    src={item.previewUrl}
+                    alt={item.value?.displayname || 'Preview'}
+                    class:animated-spritesheet={previewFrames > 1}
+                    style={previewFrames > 1
+                      ? `--frame-count: ${previewFrames}; --current-frame: ${previewFrame};`
+                      : ''}
+                    on:load={(e) => handlePreviewLoad(item, e)}
+                  />
+                {/if}
+              </button>
+            </span>
+            <span class="title">
+              <NameEdit row={item} {isCurrentUser} />
+            </span>
+            <span class="date">
+              {formatDate(getItemDate(item))}
+            </span>
+            <span
+              class="username"
+              title={item.display_name ? `${item.username} (${item.display_name})` : item.username}
+            >
+              <a href="/#/profile/{item.user_id}">{item.username}</a>{#if item.display_name}
+                <span class="display-name">({item.display_name})</span>{/if}
+            </span>
+            <span class="like">
+              <button
+                type="button"
+                class="clear-button-styles like-btn"
+                disabled={isLikeBusy}
+                aria-pressed={isLikedByUser1}
+                title={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
+                aria-label={isLikedByUser1 ? 'Unlike as user1' : 'Like as user1'}
+                on:click={() => toggleModeratorLike(item)}
+              >
+                <img
+                  src={isLikedByUser1
+                    ? 'assets/SHB/svg/AW-icon-heart-full-red.svg'
+                    : 'assets/SHB/svg/AW-icon-heart.svg'}
+                  alt={isLikedByUser1 ? 'Liked by user1' : 'Not liked by user1'}
+                />
+              </button>
+            </span>
+            <span class="status">
+              <StatusComp row={item} {moveToArt} {isCurrentUser} />
+            </span>
+            <span class="download">
+              <DownloadComp row={item} />
+            </span>
+            <span class="delete">
+              <DeleteComp row={item} {removeFromTrash} {moveToTrash} {isCurrentUser} />
+            </span>
+          </div>
+        {/each}
+      </div>
+    {/if}
 
     <div class="buttonbox">
       <button
         class="nav-btn"
-        class:unactive="{!canGoBack}"
-        disabled="{!canGoBack}"
+        class:unactive={!canGoBack}
+        disabled={!canGoBack}
         aria-label="Previous page"
-        on:click="{() => {
+        on:click={() => {
           if (canGoBack) getArt('back');
-        }}"
+        }}
       >
         &lt;
       </button>
       {#each APP_TABS as tab (tab.id)}
         <button
-          class:unactive="{SelectedApp !== tab.id}"
-          on:click="{() => {
+          class:unactive={SelectedApp !== tab.id}
+          on:click={() => {
             handleChange(tab.id);
-          }}"
+          }}
         >
           {tab.label}
         </button>
       {/each}
       <button
         class="nav-btn"
-        class:unactive="{!canGoNext}"
-        disabled="{!canGoNext}"
+        class:unactive={!canGoNext}
+        disabled={!canGoNext}
         aria-label="Next page"
-        on:click="{() => {
+        on:click={() => {
           if (canGoNext) getArt('next');
-        }}"
+        }}
       >
         &gt;
       </button>
@@ -1224,9 +1013,9 @@
   </div>
   <button
     class="app-close"
-    on:click="{() => {
+    on:click={() => {
       push('/');
-    }}"
+    }}
     aria-label="Close"
   >
     <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />
@@ -1249,8 +1038,7 @@
       {#if bulkAction === 'delete'}
         Are you sure you want to permanently delete
         <strong>{bulkTargetRows.length}</strong> selected
-        {bulkTargetRows.length === 1 ? 'artwork' : 'artworks'}?
-        This cannot be undone.
+        {bulkTargetRows.length === 1 ? 'artwork' : 'artworks'}? This cannot be undone.
       {:else if bulkAction === 'restore'}
         Restore <strong>{bulkTargetRows.length}</strong> selected
         {bulkTargetRows.length === 1 ? 'artwork' : 'artworks'} from trash?
@@ -1284,23 +1072,11 @@
     on:click={executeBulkAction}
   >
     {#if bulkAction === 'delete'}
-      <img
-        class="bulk-action-icon"
-        src="/assets/svg/icon/trashcan_red.svg"
-        alt="Confirm permanent delete"
-      />
+      <img class="bulk-action-icon" src="/assets/svg/icon/trashcan_red.svg" alt="Confirm permanent delete" />
     {:else if bulkAction === 'restore'}
-      <img
-        class="bulk-action-icon"
-        src="/assets/SHB/svg/AW-icon-check.svg"
-        alt="Confirm restore"
-      />
+      <img class="bulk-action-icon" src="/assets/SHB/svg/AW-icon-check.svg" alt="Confirm restore" />
     {:else}
-      <img
-        class="bulk-action-icon"
-        src="/assets/SHB/svg/AW-icon-trashcan.svg"
-        alt="Confirm move to trash"
-      />
+      <img class="bulk-action-icon" src="/assets/SHB/svg/AW-icon-trashcan.svg" alt="Confirm move to trash" />
     {/if}
   </button>
 </ModalDialog>
@@ -1309,28 +1085,16 @@
   {@const inspectedIcon = getTypeIcon(inspectedItem.collection)}
   <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
   <div class="lightbox-backdrop" on:click|self={closeLightbox}>
-    <div
-      class="lightbox-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Artwork inspection"
-    >
+    <div class="lightbox-modal" role="dialog" aria-modal="true" aria-label="Artwork inspection">
       <div class="lightbox-header">
         <div class="lightbox-meta">
           {#if inspectedIcon}
-            <img
-              class="lightbox-type-icon"
-              src={inspectedIcon.src}
-              alt={inspectedIcon.alt}
-            />
+            <img class="lightbox-type-icon" src={inspectedIcon.src} alt={inspectedIcon.alt} />
           {/if}
           <div class="lightbox-titles">
             <h2>{inspectedItem.value?.displayname || inspectedItem.key || 'Untitled'}</h2>
             <p class="lightbox-sub">
-              <a
-                href="/#/profile/{inspectedItem.user_id}"
-                on:click={closeLightbox}
-              >
+              <a href="/#/profile/{inspectedItem.user_id}" on:click={closeLightbox}>
                 {inspectedItem.username || inspectedItem.user_id}{#if inspectedItem.display_name}
                   ({inspectedItem.display_name}){/if}
               </a>
@@ -1360,12 +1124,7 @@
               alt={likedByUser1Keys.has(inspectedItem.key) ? 'Liked by user1' : 'Not liked by user1'}
             />
           </button>
-          <button
-            type="button"
-            class="lightbox-close"
-            on:click={closeLightbox}
-            aria-label="Close preview"
-          >
+          <button type="button" class="lightbox-close" on:click={closeLightbox} aria-label="Close preview">
             <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />
           </button>
         </div>
@@ -1377,10 +1136,7 @@
         {:else if inspectedError}
           <p class="lightbox-status lightbox-error">{inspectedError}</p>
         {:else if inspectedImageUrl}
-          <div
-            class="lightbox-viewport"
-            class:multi-frame={isMultiFrame}
-          >
+          <div class="lightbox-viewport" class:multi-frame={isMultiFrame}>
             <img
               src={inspectedImageUrl}
               alt={inspectedItem.value?.displayname || 'Full-size artwork'}
@@ -1397,26 +1153,11 @@
 
       {#if isMultiFrame && frameCount > 1}
         <div class="lightbox-controls">
-          <button
-            type="button"
-            on:click={() => stepFrame(-1)}
-            aria-label="Previous frame"
-          >
-            &lt;
-          </button>
-          <button
-            type="button"
-            on:click={togglePlayback}
-          >
+          <button type="button" on:click={() => stepFrame(-1)} aria-label="Previous frame"> &lt; </button>
+          <button type="button" on:click={togglePlayback}>
             {isPlaying ? 'Pause' : 'Play'}
           </button>
-          <button
-            type="button"
-            on:click={() => stepFrame(1)}
-            aria-label="Next frame"
-          >
-            &gt;
-          </button>
+          <button type="button" on:click={() => stepFrame(1)} aria-label="Next frame"> &gt; </button>
           <span class="frame-indicator">
             Frame {currentFrame + 1} / {frameCount} ({STOPMOTION_FPS} fps)
           </span>
@@ -1453,7 +1194,7 @@
 
   .header {
     display: grid;
-    grid-template-columns: 36px 44px 64px 180px 145px 120px 130px 60px 68px 76px 68px;
+    grid-template-columns: 36px 44px 64px 200px 150px 190px 64px 72px 80px 72px;
     padding: 0.5rem;
     background: #f5f5f5;
     font-weight: bold;
@@ -1484,7 +1225,7 @@
 
   .art-row {
     display: grid;
-    grid-template-columns: 36px 44px 64px 180px 145px 120px 130px 60px 68px 76px 68px;
+    grid-template-columns: 36px 44px 64px 200px 150px 190px 64px 72px 80px 72px;
     padding: 0.35rem 0.5rem;
     border-bottom: 1px solid #eee;
     gap: 0.5rem;
@@ -1517,8 +1258,9 @@
     background-color: transparent;
   }
 
-  .name {
-    color: #555;
+  .display-name {
+    color: #666;
+    font-size: 0.85em;
   }
 
   .like-btn img {
@@ -1695,9 +1437,7 @@
     width: calc(100% * var(--frame-count, 1));
     max-width: none;
     object-fit: fill;
-    transform: translateX(
-      calc(-100% * var(--current-frame, 0) / var(--frame-count, 1))
-    );
+    transform: translateX(calc(-100% * var(--current-frame, 0) / var(--frame-count, 1)));
   }
 
   .type-icon img {
@@ -1941,9 +1681,7 @@
     width: calc(100% * var(--frame-count, 1));
     max-width: none;
     object-fit: fill;
-    transform: translateX(
-      calc(-100% * var(--current-frame, 0) / var(--frame-count, 1))
-    );
+    transform: translateX(calc(-100% * var(--current-frame, 0) / var(--frame-count, 1)));
   }
 
   .lightbox-controls {
