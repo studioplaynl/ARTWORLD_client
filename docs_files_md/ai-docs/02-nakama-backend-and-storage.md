@@ -63,7 +63,8 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
 | `setLoader` | *(DOM)* | `(state)` | `boolean` | Toggles `.hide` on `#loader`. |
 | `getDateAndTimeFormatted` | *(local)* | `()` | `string` | ISO timestamp with `:` → `_` and ms stripped (`YYYY-MM-DDTHH_MM_SS`). |
 | `getRandomName` | `fetch('/assets/woordenlijst.json')` | `()` | `Promise<string>` | Random `kleur + dier` name. |
-| *(unauthenticated)* `FeaturedArtBackground.svelte` | `GET /api/featured-art` → RPC `get_featured_art` | `(limit?)` | `Promise<[{ url, collection }]>` | Nginx-proxied read-only RPC returning cached (10 min TTL), shuffled, pre-signed `360px` thumbnails from `FEATURED_ART_CURATOR_ID` (`user1` fallback) `'liked'` collection (`drawing`, `stopmotion`, `flowerchallenge`, `animalchallenge`), stripping all user metadata. Default limit `14`, max `36`. |
+| *(unauthenticated)* `FeaturedArtBackground.svelte` | `GET /api/featured-art` → RPC `get_featured_art` | `(limit?)` | `Promise<[{ url, collection }]>` | Nginx-proxied read-only RPC returning a type-balanced sample (`drawing`, `stopmotion`, `flowerchallenge`, `animalchallenge`; normalizing `bloem`/`dier` and URL prefixes) of locally cached `256px` WebP thumbnails (`/featured-art/<hash>.webp`, `3072×256` for 12-frame stopmotion/animalchallenge strips, `256px` Go PNG fallback in local dev) from `FEATURED_ART_CURATOR_ID` (`user1` fallback) `'liked'` collection. Strips all user metadata. Default limit `20` (`14` slots + `6` fallback spares), max `48`. |
+| `syncFeaturedArt` | RPC `sync_featured_art` | `()` | `Promise<void>` | Fire-and-forget trigger for Nakama's background `featured_art` thumbnail cache sync (also triggered automatically on startup, `AfterWriteStorageObjects`/`AfterDeleteStorageObjects` hooks for `user1` likes, and debounced on `get_featured_art`). |
 
 ## Image Upload & Conversion Pipeline
 
@@ -128,7 +129,7 @@ All Nakama RPC calls in the codebase live in `src/helpers/nakamaHelpers.js` and 
   - `AvatarsStore`: Manages `'avatar'` collection (`list`, `getCurrent`, `loadAvatars`, `updatePreviewUrls`, `delete`).
   - `myHome` (`myHomeStore`): Current user's `'home'` object (`create`, `get`).
   - `Liked`, `Achievements`, `Addressbook`: Thin wrappers around Nakama collections (`Liked.get` awaits `listAllObjects`).
-  - `ModeratorLiked`: Reads/writes collection `'liked'` for `MODERATOR_LIKED_ID`; exposes `subscribe` (bound to `moderatorLikedStore.subscribe`), `set`, `update`, `get(forceRefresh = false)`, `find`, `create` (`updateObjectAdmin`), and `delete` (`deleteObjectAdmin`).
+  - `ModeratorLiked`: Reads/writes collection `'liked'` for `MODERATOR_LIKED_ID`; exposes `subscribe` (bound to `moderatorLikedStore.subscribe`), `set`, `update`, `get(forceRefresh = false)`, `find`, `create` (`updateObjectAdmin` + `syncFeaturedArt()`), and `delete` (`deleteObjectAdmin` + `syncFeaturedArt()`).
 
 ### `src/stores/`
 - **`src/stores/installPrompt.js`**: Captures `window` `beforeinstallprompt` event into `installPromptStore`, tracks `canInstall` and `installMethod` (`'default' | 'browser_menu' | 'not_available'`), and exports `checkInstallability()`, `installApp()`, `cleanup()`.

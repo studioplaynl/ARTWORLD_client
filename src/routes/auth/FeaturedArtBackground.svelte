@@ -256,7 +256,8 @@
 
 <style>
   .art-stage {
-    --card-size: min(360px, 84vw);
+    --login-size: min(360px, 84vw);
+    --art-size: var(--login-size);
     --card-gap: 20px;
     position: fixed;
     inset: 0;
@@ -272,8 +273,8 @@
     gap: var(--card-gap);
     flex-shrink: 0;
     /* Default / landscape: 5 columns x 3 rows (15 cells = 14 art + 1 center login) */
-    grid-template-columns: repeat(5, var(--card-size));
-    grid-template-rows: repeat(3, var(--card-size));
+    grid-template-columns: repeat(5, var(--art-size));
+    grid-template-rows: repeat(3, var(--art-size));
   }
 
   .login-cell {
@@ -281,15 +282,15 @@
     grid-row: 2;
     position: relative;
     z-index: 2;
-    width: var(--card-size);
-    height: var(--card-size);
+    width: var(--login-size);
+    height: var(--login-size);
   }
 
-  /* Portrait: rotate the 5x3 grid to 3 columns x 5 rows (6 top, 1 left, 1 right, 6 bottom) */
+  /* Portrait (tablet/desktop): rotate the 5x3 grid to 3 columns x 5 rows */
   @media (orientation: portrait) {
     .card-grid {
-      grid-template-columns: repeat(3, var(--card-size));
-      grid-template-rows: repeat(5, var(--card-size));
+      grid-template-columns: repeat(3, var(--art-size));
+      grid-template-rows: repeat(5, var(--art-size));
     }
 
     .login-cell {
@@ -301,8 +302,8 @@
   .art-card {
     box-sizing: border-box;
     position: relative;
-    width: var(--card-size);
-    height: var(--card-size);
+    width: var(--art-size);
+    height: var(--art-size);
     overflow: hidden;
     border-radius: 20px;
     background: rgba(255, 255, 255, 0.85);
@@ -339,10 +340,54 @@
     transform: translateX(calc(-100% * var(--frame, 0) / var(--frames, 1)));
   }
 
-  @media (max-width: 640px) {
+  /* Small screens (portrait): 2 quarter-size previews above and 2 below the login card */
+  @media (max-width: 640px) and (orientation: portrait) {
     .art-stage {
-      --card-size: min(348px, 88vw);
       --card-gap: 14px;
+      --login-size: min(348px, 88vw);
+      --art-size: min(
+        calc((var(--login-size) - var(--card-gap)) / 2),
+        calc((100dvh - var(--login-size) - 4 * var(--card-gap)) / 2)
+      );
+    }
+
+    .card-grid {
+      grid-template-columns: repeat(2, var(--art-size));
+      grid-template-rows: var(--art-size) var(--login-size) var(--art-size);
+      justify-items: center;
+    }
+
+    .login-cell {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+
+    .art-card:nth-child(n + 6) {
+      display: none;
+    }
+  }
+
+  /* Small screens (landscape): 2 quarter-size previews left and 2 right of the login card */
+  @media (max-width: 960px) and (max-height: 540px) and (orientation: landscape),
+    (max-width: 640px) and (orientation: landscape) {
+    .art-stage {
+      --card-gap: 12px;
+      --login-size: min(348px, 88dvh, 46vw);
+      --art-size: calc((var(--login-size) - var(--card-gap)) / 2);
+    }
+
+    .card-grid {
+      grid-template-columns: var(--art-size) var(--login-size) var(--art-size);
+      grid-template-rows: repeat(2, var(--art-size));
+    }
+
+    .login-cell {
+      grid-column: 2;
+      grid-row: 1 / -1;
+    }
+
+    .art-card:nth-child(n + 6) {
+      display: none;
     }
   }
 </style>

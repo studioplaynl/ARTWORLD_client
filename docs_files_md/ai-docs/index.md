@@ -9,6 +9,7 @@ Multi-user 2D art-making web game for kids. Kids explore themed Phaser worlds, d
 - **Version file**: `src/version.js` regenerates `src/version_dev.js` before every dev/build run.
 - **Vite build target**: `vite.config.js` builds directly into `public/` with `emptyOutDir: false` (preserving `public/assets/`) and fixed bundle names (`index.js`, `[name].js`, `index.[ext]`). `manageNpmScripts.js` deletes only `public/index.{html,js,css}` before production builds.
 - **Loader timeout rewrite**: `vite.config.js` defines `__LOADER_TIMEOUT__` as `1000` ms for dev; `postbuild.js` replaces `__LOADER_TIMEOUT__` in `public/index.html` with `25000` ms after production builds.
+- **Featured-art proxy & static cache**: In production, Nginx proxies `/api/featured-art` to Nakama's `get_featured_art` RPC and serves `/featured-art/` directly from `/var/www/artworld/featured-art/` (shared volume with Nakama). Locally, `vite.config.js` proxies `/api/featured-art` to `localhost:7350` and serves `/featured-art/` from `../ARTWORLD_nakama_server/data/featured-art`.
 - **Docs site**: `mkdocs.yml` compiles `docs_dir: 'docs_files_md'` into `site_dir: 'docs'` (Material theme).
 
 ## Directory Map (`src/`)
