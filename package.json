@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "node src/version.js && npm run generate:minimaps && node manageNpmScripts.js dev && vite --host",
-    "build": "node src/version.js && npm run generate:minimaps && node manageNpmScripts.js build && vite build && node postbuild.js",
-    "build_artworld": "node src/version.js && npm run generate:minimaps && node manageNpmScripts.js build_artworld && vite build && node postbuild.js",
-    "build_betaworld": "node src/version.js && npm run generate:minimaps && node manageNpmScripts.js build_betaworld && vite build && node postbuild.js",
+    "test": "vitest run",
+    "build": "npm test && node src/version.js && npm run generate:minimaps && node manageNpmScripts.js build && vite build && node postbuild.js",
+    "build_artworld": "npm test && node src/version.js && npm run generate:minimaps && node manageNpmScripts.js build_artworld && vite build && node postbuild.js",
+    "build_betaworld": "npm test && node src/version.js && npm run generate:minimaps && node manageNpmScripts.js build_betaworld && vite build && node postbuild.js",
     "preview": "vite preview",
     "lint": "eslint --config eslint.config.js 'src/**/*.{html,js,svelte}'",
     "lint:fix": "eslint --config eslint.config.js 'src/**/*.{html,js,svelte}' --fix",
@@ -28,11 +29,13 @@
     "eslint-plugin-import": "^2.29.1",
     "eslint-plugin-prettier": "^5.1.3",
     "eslint-plugin-svelte": "^2.39.0",
+    "jsdom": "^26.1.0",
     "phaser": "^3.87.0",
     "prettier": "^3.2.5",
     "rollup-plugin-polyfill-node": "^0.13.0",
     "svelte": "^4.2.12",
-    "vite": "^6.4.5"
+    "vite": "^6.4.5",
+    "vitest": "^3.2.7"
   },
   "dependencies": {
     "@heroiclabs/nakama-js": "^2.7.1",

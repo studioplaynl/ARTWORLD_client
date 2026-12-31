@@ -280,7 +280,7 @@
   <!-- dont show artworld icon, because that is visible by default-->
   {#if currentLocation.scene !== DEFAULT_SCENE}
     {#if currentLocation.scene === 'DefaultUserHome'}
-      <div class="pill-container">
+      <div class="pill-container" title={userInfo ? (userInfo.display_name || userInfo.username) : ''}>
         {#if homeImageUrl}
         <div class="avatar-wrapper">
           <div class="avatar-container">
@@ -310,7 +310,7 @@
         {/if}
       </div>
     {:else}
-      <div class="pill-text">
+      <div class="pill-text" title={findSceneDisplayName(currentLocation.scene) || currentLocation.scene}>
         {#if findScenePortalImage(currentLocation.scene)}
           <div class="avatar-wrapper">
             <div class="avatar-container">
@@ -434,10 +434,18 @@
     border: 2px solid #7300ed;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     height: 40px;
     line-height: 40px;
     margin: 0;
+  }
+
+  .pill-button:not(.icon-only),
+  .pill-text,
+  .pill-container {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
   }
 
   .avatar-wrapper {
@@ -465,25 +473,18 @@
   }
 
   .pill-text {
-    border-radius: 9999px;
-    padding: 0.5em 1em;
-    background-color: white;
-    border: 2px solid #7300ed;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 40px;
     margin-left: 0;
   }
 
   .pill-button-text {
     color: #7300ed;
-    font-size: clamp(11px, 1.5vw, 14px);
+    font-size: 14px;
     line-height: 1;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 100%;
+    min-width: 0;
+    flex: 0 1 auto;
   }
 
   .pill-button-icon {
@@ -497,12 +498,6 @@
   .pill-button-icon.avatar {
     margin-left: 4px;
     border-radius: 50%;
-  }
-
-  .pill-button-text {
-    color: #7300ed;
-    font-size: 14px;
-    line-height: 1;
   }
 
   /* Adjust the existing button styles */
@@ -558,7 +553,12 @@
     width: 2rem;
     height: 2rem;
     margin-right: 6px;
+    flex-shrink: 0;
     transition: width 0.3s ease, margin-right 0.3s ease, opacity 0.3s ease;
+  }
+
+  .topbar > button:not(.pill-button) {
+    flex-shrink: 0;
   }
 
   .back-button.hidden {
@@ -670,6 +670,7 @@
     padding: 0;
     width: 40px;
     height: 40px;
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -683,5 +684,50 @@
 
   .topbar.no-pills::before {
     display: none;
+  }
+
+  @media (max-width: 499px) {
+    .topbar {
+      margin: 16px 0 16px 12px;
+      gap: 5px;
+      max-width: calc(100vw - 136px);
+    }
+
+    .topbar > button:not(.pill-button),
+    #logo {
+      margin-right: 0;
+    }
+
+    .pill-button.icon-only {
+      width: 34px;
+      height: 34px;
+    }
+
+    .pill-button.icon-only .avatar-wrapper {
+      width: 20px;
+      height: 20px;
+    }
+
+    .pill-button:not(.icon-only),
+    .pill-text,
+    .pill-container {
+      padding: 0 10px;
+    }
+
+    .avatar-wrapper {
+      width: 24px;
+      height: 24px;
+      margin-right: 6px;
+    }
+
+    .pill-container .avatar-wrapper {
+      width: 22px;
+      height: 22px;
+      margin-right: 4px;
+    }
+
+    .pill-button-text {
+      font-size: 13px;
+    }
   }
 </style>
