@@ -1,5 +1,5 @@
 <script>
-  import { pop } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import Profile from '../ProfilePage.svelte';
 
   export let params = {};
@@ -10,7 +10,7 @@
   <button
     class="app-close"
     on:click="{() => {
-      pop();
+      Navigation.closePage();
     }}"
     aria-label="Close"
   >

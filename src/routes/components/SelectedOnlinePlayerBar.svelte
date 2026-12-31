@@ -11,7 +11,7 @@
   import { Addressbook } from '../../storage';
   // import ManageSession from '../game/ManageSession';
   import { clickOutside } from '../../helpers/clickOutside';
-  import { PlayerPos, PlayerLocation } from '../game/playerState';
+  import Navigation from '../game/helpers/Navigation';
   import { dwarn } from '../../helpers/debugLog';
 
   let current;
@@ -72,23 +72,10 @@
     }
   }
 
-  function goHome() {
-    // place user next to nameplate of home
-    const playerPosX = userHouseObject.value.posX - 80;
-    const playerPosY = userHouseObject.value.posY - 100;
-
-    // const value = `/game?location=${userHouseObject.key}&x=${playerPosX}&y=${playerPosY}`;
-    // push(value);
-    // PlayerHistory.push(value);
-
-    PlayerPos.set({
-      x: playerPosX,
-      y: playerPosY,
-    });
-
-    PlayerLocation.set({
-      scene: userHouseObject.key,
-    });
+  async function goHome() {
+    if ($SelectedOnlinePlayer?.id) {
+      await Navigation.goToUserHouseExterior($SelectedOnlinePlayer.id);
+    }
   }
 
   function clickOutsideUser() {

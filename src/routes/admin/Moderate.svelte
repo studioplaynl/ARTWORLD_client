@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { push } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { PERMISSION_READ_PUBLIC, STOPMOTION_FPS, STOPMOTION_MAX_FRAMES } from '../../constants';
   import {
     convertImage,
@@ -1095,7 +1095,7 @@
   <button
     class="app-close"
     on:click={() => {
-      push('/');
+      Navigation.closePage();
     }}
     aria-label="Close"
   >

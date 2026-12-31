@@ -1,292 +1,248 @@
-import { get } from 'svelte/store';
 import ManageSession from '../ManageSession';
-import { dlog } from '../../../helpers/debugLog';
-import { PlayerLocation, PlayerPos } from '../playerState';
+import { dlog, dwarn } from '../../../helpers/debugLog';
 import { DEFAULT_HOME } from '../../../constants';
 import { Error, ShowHomeEditBar } from '../../../session';
 import { setLoader } from '../../../helpers/nakamaHelpers';
 
-/** Keeps track of user locations, enables back button
- * In this file I switch phaser scenes and change the nakama stream subscription. There are a few cases:
-* 1. go from phaser scene to phaser scene we leave first nakama stream and join the next this s
-* stops the first phaser scene and start the next (.start does this)
-
-* 2. go from phaser scene to app we leave first nakama stream 
-* and join the next we pause the phaser scene and start an app
-
-* 3. we go from app to phaser scene we leave first nakama stream 
-* and join the next we resume phaser scene and leave the app
-*/
-
+/**
+ * Serialized Phaser scene & Nakama realtime stream controller.
+ * Driven explicitly by Navigation.js (no direct store subscriptions).
+ *
+ * Handles:
+ *  - Scene → Scene transitions (including Home A → Home B)
+ *  - Game ↔ Art App pause/resume + stream switching (including App A → App B)
+ *  - Game ↔ <Router> page pause/resume + clean stream leave/rejoin
+ */
 class SceneSwitcher {
   constructor() {
-    this.isTransitioning = false;
-    this.lastTransition = null;
-    this.unsubscribeScene = PlayerLocation.subscribe(() => {
-      const currentLocation = get(PlayerLocation);
-      
-      // Prevent duplicate transitions
-      if (this.lastTransition && 
-          this.lastTransition.scene === currentLocation.scene && 
-          this.lastTransition.house === currentLocation.house) {
-        return;
-      }
-      
-      this.lastTransition = currentLocation;
-      this.doSwitchScene();
-    });
-    // this.unsubscribeHouse = PlayerLocationHouse.subscribe(() => {
-    //   this.doSwitchScene();
-    // });
+    this.activeLocation = { scene: null, house: null };
+    this.activeStreamKey = null;
+    this.pausedForOverlay = false;
+    this.pausedSceneKey = null;
+    this.pausedScene = null;
+    this._queue = Promise.resolve();
+  }
+
+  getStreamKey(scene, house = null) {
+    if (!scene) return null;
+    if (scene === DEFAULT_HOME && house) {
+      return house;
+    }
+    return scene;
+  }
+
+  setInitialActive({ scene, house = null }) {
+    this.activeLocation = { scene, house: house || null };
+    this.activeStreamKey = this.getStreamKey(scene, house);
+    this.pausedForOverlay = false;
     this.pausedSceneKey = null;
     this.pausedScene = null;
   }
 
-  // pushLocation(scene) {
-  //   dwarn('pushLocation is deprecated!');
-  //   dlog(scene);
-  // }
-
-  async doSwitchScene() {
-    console.log('doSwitchScene: ', get(PlayerLocation));
-    try {
-      if (this.isTransitioning) {
-        console.log('Scene transition already in progress');
-        return;
-      }
-
-      this.isTransitioning = true;
-      const scene = ManageSession.currentScene;
-      
-      if (!scene) {
-        this.isTransitioning = false; // Reset flag
-        return;
-      }
-
-      scene.isTransitioning = true;
-      
-      const targetScene = get(PlayerLocation).scene;
-      const targetHouse = get(PlayerLocation).house;
-
-      // debugging
-      let sceneKey;
-      let targetSceneKey;
-
-      if (targetScene === null) {
-        dlog('PlayerLocation was null, we return');
-        return;
-      }
-      // scene is null when the game has just booted, and there is not yet a currentScene in ManageSession
-      if (scene != null) {
-        if (scene.scene != null) {
-          sceneKey = scene.scene.key;
-        } else {
-          sceneKey = scene;
-        }
-
-        if (targetScene.scene != null) {
-          targetSceneKey = targetScene.scene.key;
-        } else {
-          targetSceneKey = targetScene;
-        }
-        dlog('\u001b[31m switchScene: ', sceneKey, ' , targetScene: ', targetSceneKey, ' targetHouse: ', targetHouse);
-      }
-
-      if (targetScene === 'logout') {
-        // PlayerLocation.set({ scene: 'logout', house: null });
-        return;
-      }
-
-      if (targetScene === DEFAULT_HOME && targetHouse === null) {
-        return;
-      }
-
-      if (!scene || !scene?.player) return;
-
-      // we can't go from the same scene to the same scene
-      // except when it is a house with a different user_id
-      if (scene.scene.key === targetScene) {
-        if (targetScene === DEFAULT_HOME) {
-          if (scene.location !== targetHouse) {
-            dlog('SceneSwitcher: going to a different house in a home scene: ', scene.location, targetHouse);
-            // Continue with scene switch
-          } else {
-            dlog('SceneSwitcher: same home, do nothing');
-            return;
-          }
-        } else {
-          dlog('SceneSwitcher: same non-home scene, do nothing');
-          return;
-        }
-      }
-
-      // dlog('SceneSwitcher: continue with doSwitchScene');
-
-      setLoader(true);
-
-      // HERE WE FINALLY START AN OTHER SCENE, which stops the current scene
-      if (targetHouse !== null && targetScene === DEFAULT_HOME) {
-        scene.scene.start(targetScene, { user_id: targetHouse });
-        // later we join the house id channel
-        targetSceneKey = targetHouse;
-      } else if (targetScene) {
-        // when we don't go to a home, set ShowHomeEditBar to false
-        ShowHomeEditBar.set(false);
-
-        if (targetScene.scene !== null) {
-          dlog('start targetScene: ', targetScene);
-          // const pastScene = scene;
-          // console.log('subscribed start targetScene: ', targetScene);
-
-          // stop the current scene
-          scene.scene.start(targetScene);
-          // console.log('subscribed start targetScene: ', pastScene.scene.key);
-
-          // pastScene.scene.stop();
-        }
-      }
-
-      this.switchStream(scene, targetScene);
-    } catch (error) {
-      console.error('Scene transition failed:', error);
-    } finally {
-      this.isTransitioning = false;
-     
-    }
+  getDebugState() {
+    return {
+      activeLocation: { ...this.activeLocation },
+      activeStreamKey: this.activeStreamKey,
+      pausedForOverlay: this.pausedForOverlay,
+      pausedSceneKey: this.pausedSceneKey,
+    };
   }
 
-  async pauseSceneStartApp(scene, app) {
-    if (!scene) return;
-
-    // Store both scene key and scene instance
-    this.pausedSceneKey = scene.scene.key;
-    this.pausedScene = scene;
-    
-    dlog('Pausing scene:', this.pausedSceneKey);
-    
-    // Pause all systems
-    scene.game.loop.sleep();
-    scene.physics.pause();
-    scene.scene.pause();
-    
-    await this.switchStream(scene, app);
-  }
-
-  async startSceneCloseApp(app) {
-    if (!ManageSession.socket) return;
-
-    dlog('Attempting to resume scene. Stored key:', this.pausedSceneKey);
-    
-    // Try multiple ways to get the scene
-    let sceneToResume = this.pausedScene || 
-                        ManageSession.currentScene || 
-                        (this.pausedSceneKey && ManageSession.game?.scene?.getScene(this.pausedSceneKey));
-
-    if (!sceneToResume) {
-      console.error('Failed to find scene to resume', {
-        storedScene: this.pausedScene,
-        currentScene: ManageSession.currentScene,
-        pausedKey: this.pausedSceneKey
+  _enqueue(task) {
+    this._queue = this._queue
+      .then(() => task())
+      .catch((err) => {
+        dwarn('SceneSwitcher queued task error:', err);
       });
+    return this._queue;
+  }
+
+  enterGame({ scene, house = null }) {
+    const normalizedHouse = scene === DEFAULT_HOME ? house || null : null;
+    return this._enqueue(() => this._doEnterGame({ scene, house: normalizedHouse }));
+  }
+
+  pauseForApp(appName) {
+    return this._enqueue(() => this._doPauseForOverlay(appName));
+  }
+
+  pauseForPage() {
+    return this._enqueue(() => this._doPauseForOverlay(null));
+  }
+
+  ensureGameAwake() {
+    const scene = this.pausedScene || ManageSession.currentScene;
+    if (!scene || this.pausedForOverlay) return;
+    if (scene.game?.loop?.sleeping) {
+      scene.game.loop.wake();
+    }
+    if (scene.scene?.isPaused?.()) {
+      scene.scene.resume();
+    }
+    scene.physics?.resume?.();
+    if (scene.input) scene.input.enabled = true;
+  }
+
+  async _doEnterGame({ scene: targetScene, house: targetHouse }) {
+    if (!targetScene || targetScene === 'logout') return;
+    if (targetScene === DEFAULT_HOME && !targetHouse) return;
+
+    const targetStreamKey = this.getStreamKey(targetScene, targetHouse);
+    const sameLocation =
+      this.activeLocation.scene === targetScene &&
+      this.activeLocation.house === targetHouse;
+
+    // Case 1: Returning from an Art App or <Router> page to the exact same paused scene
+    if (this.pausedForOverlay && sameLocation) {
+      const sceneToResume =
+        this.pausedScene ||
+        ManageSession.currentScene ||
+        (this.pausedSceneKey && ManageSession.game?.scene?.getScene(this.pausedSceneKey));
+
+      if (sceneToResume) {
+        dlog('SceneSwitcher: resuming paused scene:', sceneToResume.scene.key);
+        sceneToResume.game?.loop?.wake();
+        if (sceneToResume.scene?.isPaused?.()) {
+          sceneToResume.scene.resume();
+        }
+        sceneToResume.physics?.resume?.();
+        if (sceneToResume.input) {
+          sceneToResume.input.enabled = true;
+        }
+      }
+
+      this.pausedForOverlay = false;
+      this.pausedScene = null;
+      this.pausedSceneKey = null;
+
+      await this.switchStream(targetStreamKey);
       return;
     }
 
-    dlog('Resuming scene:', sceneToResume.scene.key);
-
-    // Resume the game loop first
-    sceneToResume.game.loop.wake();
-    
-    // If scene is paused, resume it
-    if (sceneToResume.scene.isPaused()) {
-      sceneToResume.scene.resume();
-    } else {
-      // If not paused, might need to restart
-      sceneToResume.scene.restart();
+    // Case 2: Already active on the exact same scene & house (position/zoom change only)
+    if (!this.pausedForOverlay && sameLocation) {
+      return;
     }
-    
-    // Resume physics and input after scene is active
-    sceneToResume.physics.resume();
-    sceneToResume.input.enabled = true;
 
-    await this.switchStream(app, sceneToResume);
-    
-    // Clear stored references
-    this.pausedScene = null;
-    this.pausedSceneKey = null;
+    // Case 3: Switching to a different scene or a different user's home
+    const currentScene =
+      this.pausedScene ||
+      ManageSession.currentScene ||
+      (this.activeLocation.scene &&
+        ManageSession.game?.scene?.getScene(this.activeLocation.scene));
+
+    if (!currentScene) {
+      dwarn('SceneSwitcher: no currentScene available to start', targetScene);
+      return;
+    }
+
+    if (this.pausedForOverlay) {
+      currentScene.game?.loop?.wake();
+      if (currentScene.scene?.isPaused?.()) {
+        currentScene.scene.resume();
+      }
+      this.pausedForOverlay = false;
+      this.pausedScene = null;
+      this.pausedSceneKey = null;
+    }
+
+    if (targetScene !== DEFAULT_HOME) {
+      ShowHomeEditBar.set(false);
+    }
+
+    setLoader(true);
+
+    try {
+      dlog(
+        'SceneSwitcher: switching',
+        this.activeLocation.scene,
+        this.activeLocation.house,
+        '→',
+        targetScene,
+        targetHouse,
+      );
+
+      if (targetScene === DEFAULT_HOME && targetHouse) {
+        currentScene.scene.start(targetScene, { user_id: targetHouse });
+      } else {
+        currentScene.scene.start(targetScene);
+      }
+
+      this.activeLocation = { scene: targetScene, house: targetHouse };
+
+      await this.switchStream(targetStreamKey);
+    } finally {
+      setLoader(false);
+    }
   }
 
-  async switchStream(scene, targetScene) {
-    /** in case of startSceneCloseApp the scene is a Phaser Scene Object
-     * in all other cases the scene is a scene key
-     * below we make the data consistent  */
+  async _doPauseForOverlay(overlayStreamKey) {
+    if (!this.pausedForOverlay) {
+      const scene =
+        ManageSession.currentScene ||
+        (this.activeLocation.scene &&
+          ManageSession.game?.scene?.getScene(this.activeLocation.scene));
 
-    // check the format of the arguments: either a scene or a key
-    let sceneKey;
-    let targetSceneKey;
+      if (scene) {
+        this.pausedSceneKey = scene.scene?.key || this.activeLocation.scene;
+        this.pausedScene = scene;
+        dlog('SceneSwitcher: pausing scene for overlay:', this.pausedSceneKey);
 
-    // making the data / arguments consistent
-    if (scene === null) return;
-
-    if (scene.scene != null) {
-      sceneKey = scene.scene.key;
-    } else {
-      sceneKey = scene;
-    }
-
-    if (targetScene.scene != null) {
-      targetSceneKey = targetScene.scene.key;
-    } else {
-      targetSceneKey = targetScene;
-    }
-
-    // dlog('switchScene: ', sceneKey, ' , targetScene: ', targetSceneKey);
-
-    const targetHouse = get(PlayerLocation).house;
-    // if we are leaving a home, we have to leave the home id stream
-    //! targetHouse can also be a scene, is this unwanted? make it null when it is a scene?
-    // dlog('targetHouse: ', targetHouse);
-    if (sceneKey === DEFAULT_HOME) {
-      // dlog('scene: ', scene);
-      sceneKey = scene.location;
-    }
-
-    // if we are going to a house (sceneKey === DefaultUserHome)
-    // then we have to leave the scene.location
-    if (targetHouse !== null && targetScene === DEFAULT_HOME) {
-      targetSceneKey = targetHouse;
-    }
-
-    // setLoader(true);
-    ManageSession.socket
-      .rpc('leave', sceneKey)
-      .then((data) => {
-        if (data.id === 'leave' && data.payload === 'Success') {
-          dlog('leave socket succes: ', sceneKey);
-
-          // empty the connected user array when we leave a stream
-          ManageSession.allConnectedUsers.forEach((element) => {
-            element.destroy();
-          });
-          ManageSession.allConnectedUsers.length = 0;
-          // dlog('ManageSession.allConnectedUsers', ManageSession.allConnectedUsers);
-          // WE LEFT THE SCENE SUCCESFULLY
-
-          // dlog('targetScene', targetScene);
-          if (targetScene) {
-            //! if 'join' gets called without target
-            //! then the target will be read from Profile
-
-            dlog('join targetScene: ', targetSceneKey);
-            ManageSession.getStreamUsers('join', targetSceneKey).then(() => {
-              dlog('join succes: targetScene', targetSceneKey);
-              // setLoader(false);
-            });
-          }
+        scene.game?.loop?.sleep();
+        scene.physics?.pause?.();
+        if (scene.scene && !scene.scene.isPaused()) {
+          scene.scene.pause();
         }
-      })
-      .catch((...args) => {
-        Error.set('Something went wrong with the Socket', args);
+      }
+      this.pausedForOverlay = true;
+    }
+
+    await this.switchStream(overlayStreamKey);
+  }
+
+  async switchStream(nextStreamKey) {
+    const prevStreamKey = this.activeStreamKey;
+    if (prevStreamKey === nextStreamKey) return;
+
+    if (!ManageSession.socket || !ManageSession.socketIsConnected) {
+      this.activeStreamKey = nextStreamKey;
+      return;
+    }
+
+    if (prevStreamKey) {
+      try {
+        const data = await ManageSession.socket.rpc('leave', prevStreamKey);
+        if (data?.id === 'leave' && data?.payload === 'Success') {
+          dlog('SceneSwitcher: left stream:', prevStreamKey);
+        }
+      } catch (err) {
+        dwarn('SceneSwitcher: leave stream error:', prevStreamKey, err);
+        Error.set('Something went wrong with the Socket', err);
+      }
+
+      // Clear connected online players from the previous stream
+      ManageSession.allConnectedUsers.forEach((element) => {
+        try {
+          element.destroy();
+        } catch (e) {
+          // Ignore already-destroyed sprites after scene shutdown
+        }
       });
+      ManageSession.allConnectedUsers.length = 0;
+    }
+
+    this.activeStreamKey = nextStreamKey;
+
+    if (nextStreamKey) {
+      try {
+        dlog('SceneSwitcher: joining stream:', nextStreamKey);
+        await ManageSession.getStreamUsers('join', nextStreamKey);
+        dlog('SceneSwitcher: joined stream:', nextStreamKey);
+      } catch (err) {
+        dwarn('SceneSwitcher: join stream error:', nextStreamKey, err);
+        Error.set('Something went wrong with the Socket', err);
+      }
+    }
   }
 }
 

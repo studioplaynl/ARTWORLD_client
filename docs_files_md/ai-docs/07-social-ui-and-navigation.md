@@ -7,7 +7,7 @@ Always-on Svelte HUD overlays, social/profile panels, onboarding tutorials, reus
 ## 1. Always-On HUD Components
 
 ### `TopBar.svelte` (`src/routes/components/TopBar.svelte`)
-Fixed top-left navigation bar (`margin: 16px`) showing history, world breadcrumbs, and zoom controls.
+Fixed top-left navigation bar (`margin: 16px`, `max-width: calc(100vw - 156px)`) showing history and world breadcrumbs.
 
 - **Back button (`goBack`)**: Visible when `$PlayerHistory.length > 1`. Calls `PlayerHistory.pop()` then `pop()` from `svelte-spa-router` so URL parsing moves the player back.
 - **Home/Logo button (`goHome`)**: Clears `parentScenes`, sets `PlayerLocation.set({ scene: DEFAULT_SCENE })` (`'Artworld'`), then after `200ms` sets `PlayerUpdate.set({ forceHistoryReplace: false })` and `PlayerPos.set({ x: 0, y: 0 })`.
@@ -15,8 +15,14 @@ Fixed top-left navigation bar (`margin: 16px`) showing history, world breadcrumb
   - **Regular scenes**: Uses `findParentScenes(scene, SCENE_INFO)` (filtering out `'Artworld'`), renders clickable `.pill-button` parents and a non-clickable `.pill-text` current scene using `displayName` and `locationImage` from `SCENE_INFO`. Hidden on `Artworld`.
   - **Parent scene icon-only circle (`.pill-button.icon-only`)**: When `findScenePortalImage(scene)` is present, `.pill-button` renders as a `40×40` circular icon button (`padding: 0`, `.avatar-wrapper` `24×24` with `margin: 0`, `object-fit: contain`) without `.pill-button-text`, preserving the scene display name on `title` and `alt`.
   - **Inside `DefaultUserHome` (`currentLocation.house` set)**: Fetches house owner via `getAccount(currentLocation.house)`, resolves `userInfo.meta.Azc || userInfo.meta.azc || 'GreenSquare'`, sets `parentScenes = [userAzc]`, normalizes storage key (`userAzc.replace('Wereld', '')`), fetches house thumbnail via `getObject('home', storageKey, userInfo.id)` + `convertImage(..., '50', '50')`, and renders house image + owner avatar (`ArtworkLoader`) + `display_name || username`. Clicking the parent scene pill (`goToScene`) places the player outside that house (`posX - 80`, `posY - 100`).
-- **Zoom controls**: `#zoomOut`, `#zoomReset`, `#zoomIn` call `PlayerZoom.out()`, `PlayerZoom.reset()`, `PlayerZoom.in()`. Positioned at top-right (`right: 6%`). Note: `zoomButtonsStyle` and `showZoomButtons` are computed reactively but not bound to the `.zoom-buttons` DOM element, so zoom buttons render on all devices.
 - **Addressbook dropdown**: Code and markup exist in `TopBar.svelte` but are **commented out** (`//! turned off addressbook`).
+
+### `MiniMap.svelte` (`src/routes/components/MiniMap.svelte`)
+Fixed top-right (`top: 16px; right: 16px; z-index: 8`) minimap + zoom HUD, visible when `$CurrentApp === 'game'`, on a game route (`/` or `/game`), and on a scene defined in `SCENE_INFO`.
+
+- **Minimap box**: Aspect-ratio sized from `SCENE_INFO` (`116px` max side on `≥ 500px`, `96px` on narrow screens; `min-height: 36px`), displaying 24 pre-generated world thumbnails (`/assets/minimaps/*.jpg` — 14 tiled + 10 composited gradient+sprite worlds), gradient fallback on image error, or dotted paper (`minimapConfig.js`), overlaid with `pointer-events: none` landmark markers (`MinimapMarkers` + static `Artworld` portals), a red camera viewport box (`viewport / $PlayerZoom`), and a pulsating red player dot (`$LivePlayerPos`).
+- **Click-to-move**: Clicking/tapping anywhere inside the borderless `.minimap-surface` converts normalized `(u, v)` and calls `Move.moveToNormalizedPoint(u, v)` (supports both `pointerdown` and synthetic `click` with 400ms deduplication).
+- **Zoom controls**: Always-visible `-`, `reset`, and `+` buttons (`PlayerZoom.out()`, `.reset()`, `.in()`) stacked directly beneath the minimap box. (In `AdminMenu.svelte`, desktop `<nav>` uses `pointer-events: none` with the closed toggle button offset below the minimap stack on `≥ 600px`, and the drawer uses `z-index: 20`.)
 
 ### `ItemsBar.svelte` (`src/routes/components/ItemsBar.svelte`)
 Fixed bottom-left (`left: 16px; bottom: 16px; z-index: 10`) player menu.

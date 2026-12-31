@@ -16,10 +16,7 @@
   import Awards from '../Awards.svelte';
   import { Addressbook, myHome, Liked, ModeratorLiked, Achievements, isFullscreen } from '../../storage';
   import { clickOutside } from '../../helpers/clickOutside';
-  import {
-    PlayerPos,
-    PlayerLocation,
-    PlayerUpdate } from '../game/playerState';
+  import Navigation from '../game/helpers/Navigation';
   import { _ } from 'svelte-i18n';
 
   // ItemsBarCurrentView is a store that holds the current view of the itemsbar
@@ -105,31 +102,8 @@
   }
 
   async function goHome() {
-    if ($ShowItemsBar) {
-      const houseScene =
-        userHouseObject?.key ||
-        $Profile?.meta?.Azc ||
-        $Profile?.meta?.azc ||
-        'GreenSquare';
-      const rawPosX = Number(userHouseObject?.value?.posX);
-      const rawPosY = Number(userHouseObject?.value?.posY);
-      const safePosX = Number.isFinite(rawPosX) ? rawPosX : 0;
-      const safePosY = Number.isFinite(rawPosY) ? rawPosY : 0;
-
-      // place user next to nameplate of home
-      const playerPosX = safePosX - 40;
-      const playerPosY = safePosY - 50;
-
-      PlayerLocation.set({
-        scene: houseScene,
-        // house: ManageSession.userProfile.id,
-      });
-
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: playerPosX,
-        y: playerPosY,
-      });
+    if ($ShowItemsBar && $Profile?.id) {
+      await Navigation.goToUserHouseExterior($Profile.id);
     }
   }
 

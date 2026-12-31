@@ -201,7 +201,9 @@ Follow these steps in order to add a new `5500×5500` home-area world (matching 
    - Press `Shift+Alt+E+F` in `Artworld`, drag the new portal into place, and copy the logged `position: { x, y }` into `SCENE_INFO` in `src/constants.js`.
    - Enter `<WorldName>`, drag the return portal into place, and update the `Phaser.Math.Vector2(x, y)` in `<WorldName>.generateLocations()`.
    - As an admin, drag any user houses in `<WorldName>` to their target spots and press `U` after each drag to persist `posX`/`posY` to Nakama.
-6. **Provision accounts / QR sheets (production ops, if applicable)**:
+6. **Minimap thumbnail (automatic)**:
+   - `npm run dev` and `npm run build*` automatically run `npm run generate:minimaps` (`scripts/generateMinimapThumbnails.py`), which auto-discovers tiled and gradient+sprite worlds from `SCENE_INFO`, builds only missing/stale thumbnails into `public/assets/minimaps/<WorldName>.jpg`, and updates `src/routes/game/minimapManifest.json`. Pass `--force` (`npm run generate:minimaps -- --force`) to rebuild all thumbnails.
+7. **Provision accounts / QR sheets (production ops, if applicable)**:
    - Confirm you are targeting the intended Nakama server (`src/nakama_production.svelte` / register page banner) before creating accounts with `meta.Azc = '<WorldName>'` and printing QR sheets.
 
 **Done when**: The portal renders in `Artworld` with no missing-texture warning, clicking it enters `<WorldName>` with all 9 tiles seamless, the return portal navigates back to `Artworld`, and user houses assigned to `<WorldName>` load via `ServerCall.getHomesFiltered`.

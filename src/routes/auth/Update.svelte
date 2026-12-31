@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { _ } from 'svelte-i18n';
-  import { push } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { Session, Profile, Error } from '../../session';
   import {
     isValidEmail,
@@ -61,7 +61,7 @@
 
   onMount(async () => {
     if (!params?.user) {
-      push('/users');
+      Navigation.goToPage('/users');
       return;
     }
 
@@ -366,7 +366,7 @@
     type="button"
     class="app-close"
     on:click="{() => {
-      push('/admin');
+      Navigation.closePage({ fallback: '/admin' });
     }}"
   >
     <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />

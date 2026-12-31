@@ -1,5 +1,5 @@
 <script>
-  import { push } from 'svelte-spa-router';
+  import Navigation from './game/helpers/Navigation';
   import {
     ListAllUsers,
   } from '../helpers/nakamaHelpers';
@@ -34,7 +34,7 @@
           </div>
           <button 
             class="edit-button" 
-            on:click={() => push(`/update/${user.user_id}`)}
+            on:click={() => Navigation.goToPage(`/update/${user.user_id}`)}
             aria-label="Edit user"
           >
             {@html drawingIcon}
@@ -57,7 +57,7 @@
           </div>
           <button 
             class="edit-button" 
-            on:click={() => push(`/update/${user.user_id}`)}
+            on:click={() => Navigation.goToPage(`/update/${user.user_id}`)}
             aria-label="Edit user"
           >
             {@html drawingIcon}

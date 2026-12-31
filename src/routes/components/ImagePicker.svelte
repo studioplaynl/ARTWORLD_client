@@ -22,7 +22,6 @@
  */
 
   import { onMount } from 'svelte';
-  import { push } from 'svelte-spa-router';
   import { Profile } from '../../session';
   import { myHome } from '../../storage';
   import { dlog } from '../../helpers/debugLog';
@@ -39,7 +38,7 @@
     setAvatar,
     convertImage,
   } from '../../helpers/nakamaHelpers';
-  import { PlayerHistory } from '../game/playerState';
+  import Navigation from '../game/helpers/Navigation';
 
   let objects = [];
   export let dataType = '';
@@ -116,10 +115,7 @@
   }
 
   function addNew() {
-    // open the relevant app
-    const value = `/${dataType}`;
-    push(value);
-    PlayerHistory.push(value);
+    Navigation.openApp(dataType);
   }
 </script>
 
@@ -196,15 +192,11 @@
         aria-label="Edit"
         on:click="{() => {
           dlog('home', $myHome);
-          if (dataType === 'house') {
-            const value = `/house?userId=${$Profile.id}&key=${object.key}`;
-            push(value);
-            PlayerHistory.push(value);
-          }
-          if (dataType === 'avatar') {
-            const value = `/avatar?userId=${$Profile.id}&key=${object.key}`;
-            push(value);
-            PlayerHistory.push(value);
+          if (dataType === 'house' || dataType === 'avatar') {
+            Navigation.openApp(dataType, {
+              userId: $Profile.id,
+              key: object.key,
+            });
           }
         }}"
       ></button>

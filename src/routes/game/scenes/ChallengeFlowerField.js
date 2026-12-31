@@ -1,5 +1,4 @@
 import { get } from 'svelte/store';
-import { push } from 'svelte-spa-router';
 import ManageSession from '../ManageSession';
 
 import PlayerDefault from '../class/PlayerDefault';
@@ -7,12 +6,13 @@ import PlayerDefaultShadow from '../class/PlayerDefaultShadow';
 import Player from '../class/Player';
 import Background from '../class/Background';
 import CoordinatesTranslator from '../class/CoordinatesTranslator';
-import { PlayerHistory, PlayerPos } from '../playerState';
+import { PlayerPos } from '../playerState';
 import { SCENE_INFO } from '../../../constants';
 import { handlePlayerMovement } from '../helpers/InputHelper';
 import ServerCall from '../class/ServerCall';
 import { dlog } from '../../../helpers/debugLog';
 import { getSceneInfo } from '../helpers/UrlHelpers';
+import Navigation from '../helpers/Navigation';
 
 import * as Phaser from 'phaser';
 
@@ -127,11 +127,7 @@ export default class ChallengeFlowerField extends Phaser.Scene {
     const plusSign = this.add.image(this.worldSize.x / 2, 250, 'plusSign').setDepth(200);
     plusSign.setInteractive();
     plusSign.on('pointerup', () => {
-      /* Make a new artwork */
-      // open the relevant app
-      const value = '/flowerchallenge';
-      push(value);
-      PlayerHistory.push(value);
+      Navigation.openApp('flowerchallenge');
     });
   }
 

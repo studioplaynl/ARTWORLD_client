@@ -1,5 +1,5 @@
 <script>
-  import { pop } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { getUploadURL, updateObjectAdmin } from '../../helpers/nakamaHelpers';
   import SaveAnimation from '../components/SaveAnimation.svelte';
   import UserSelect from '../components/UserSelect.svelte';
@@ -146,7 +146,7 @@
   <button
     class="app-close"
     on:click="{() => {
-      pop();
+      Navigation.closePage();
     }}"
     aria-label="Close"
   >

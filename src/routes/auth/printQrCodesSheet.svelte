@@ -1,6 +1,6 @@
 <script>
   // import { _ } from 'svelte-i18n';
-  import { push } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { onMount } from 'svelte';
   import { dlog } from '../../helpers/debugLog';
 
@@ -187,7 +187,7 @@ $: if (files) {
   <div
     class="app-close"
     on:click="{() => {
-      push('/admin');
+      Navigation.closePage({ fallback: '/admin' });
     }}"
   >
     <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />

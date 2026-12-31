@@ -1,0 +1,70 @@
+{
+  "thumbnails": {
+    "Artworld": "/assets/minimaps/Artworld.jpg",
+    "BergenWereld": "/assets/minimaps/BergenWereld.jpg",
+    "BijenWereld": "/assets/minimaps/BijenWereld.jpg",
+    "CloudWorld": "/assets/minimaps/CloudWorld.jpg",
+    "DennenbosWereld": "/assets/minimaps/DennenbosWereld.jpg",
+    "FireWorld": "/assets/minimaps/FireWorld.jpg",
+    "FlamengoWereld": "/assets/minimaps/FlamengoWereld.jpg",
+    "IjsWereld": "/assets/minimaps/IjsWereld.jpg",
+    "IjscoWereld": "/assets/minimaps/IjscoWereld.jpg",
+    "JungleWereld": "/assets/minimaps/JungleWereld.jpg",
+    "MarsWorld": "/assets/minimaps/MarsWorld.jpg",
+    "MoerasWereld": "/assets/minimaps/MoerasWereld.jpg",
+    "MoonWorld": "/assets/minimaps/MoonWorld.jpg",
+    "PizzaWorld": "/assets/minimaps/PizzaWorld.jpg",
+    "PrismaWereld": "/assets/minimaps/PrismaWereld.jpg",
+    "RivierWereld": "/assets/minimaps/RivierWereld.jpg",
+    "RobotWorld": "/assets/minimaps/RobotWorld.jpg",
+    "SalamanderWereld": "/assets/minimaps/SalamanderWereld.jpg",
+    "SeaWorld": "/assets/minimaps/SeaWorld.jpg",
+    "SlimeWorld": "/assets/minimaps/SlimeWorld.jpg",
+    "UndergroundWorld": "/assets/minimaps/UndergroundWorld.jpg",
+    "UnderwaterWorld": "/assets/minimaps/UnderwaterWorld.jpg",
+    "VliegendeEilandenWereld": "/assets/minimaps/VliegendeEilandenWereld.jpg",
+    "WoestijnWereld": "/assets/minimaps/WoestijnWereld.jpg"
+  },
+  "gradients": {
+    "CloudWorld": {
+      "from": "#9de0ff",
+      "to": "#1999c5"
+    },
+    "FireWorld": {
+      "from": "#958f8d",
+      "to": "#4c4845"
+    },
+    "MarsWorld": {
+      "from": "#e29953",
+      "to": "#d46146"
+    },
+    "MoonWorld": {
+      "from": "#000000",
+      "to": "#002637"
+    },
+    "PizzaWorld": {
+      "from": "#a5936d",
+      "to": "#a5936d"
+    },
+    "RobotWorld": {
+      "from": "#3de8bc",
+      "to": "#169876"
+    },
+    "SeaWorld": {
+      "from": "#68b7b6",
+      "to": "#457479"
+    },
+    "SlimeWorld": {
+      "from": "#c0d72c",
+      "to": "#7c8305"
+    },
+    "UnderwaterWorld": {
+      "from": "#729fee",
+      "to": "#173b72"
+    },
+    "WoestijnWereld": {
+      "from": "#dcc580",
+      "to": "#cea937"
+    }
+  }
+}

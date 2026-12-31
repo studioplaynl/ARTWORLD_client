@@ -1,5 +1,5 @@
 <script>
-  import { push } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { ListAllUsers } from '../../helpers/nakamaHelpers';
   import { dlog } from '../../helpers/debugLog';
   import { SCENE_INFO } from '../../constants';
@@ -154,7 +154,7 @@
     type="button"
     class="app-close"
     aria-label="Close"
-    on:click={() => push('/')}
+    on:click={() => Navigation.closePage()}
   >
     <img alt="Close" src="assets/SHB/svg/AW-icon-cross.svg" />
   </button>

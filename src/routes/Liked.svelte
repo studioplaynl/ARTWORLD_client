@@ -1,14 +1,10 @@
 <script>
   import { onDestroy } from 'svelte';
   import { Liked } from '../storage';
-  import { PlayerPos, PlayerLocation, PlayerUpdate } from './game/playerState';
+  import Navigation from './game/helpers/Navigation';
   import ArtworkLoader from './components/ArtworkLoader.svelte';
   import ToggleLikeButton from './components/ToggleLikeButton.svelte';
-  import {
-    convertImage,
-    getAccount,
-    getObject,
-  } from '../helpers/nakamaHelpers';
+  import { convertImage } from '../helpers/nakamaHelpers';
   import {
     DEFAULT_PREVIEW_HEIGHT,
     STOPMOTION_MAX_FRAMES,
@@ -93,31 +89,7 @@
 
     try {
       const { userId } = parts;
-      const friendAccount = await getAccount(userId);
-      const friendHomeLocation = friendAccount?.meta?.Azc;
-      if (!friendHomeLocation) return;
-
-      const friendHome = await getObject('home', friendHomeLocation, userId);
-
-      PlayerLocation.set({
-        scene: friendHomeLocation,
-      });
-
-      const posX = friendHome?.value?.posX;
-      const posY = friendHome?.value?.posY;
-
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      if (typeof posX !== 'undefined' && posX !== null && typeof posY !== 'undefined' && posY !== null) {
-        PlayerPos.set({
-          x: posX - 80,
-          y: posY - 100,
-        });
-      } else {
-        PlayerPos.set({
-          x: -80,
-          y: -100,
-        });
-      }
+      await Navigation.goToUserHouseExterior(userId);
     } catch (err) {
       dlog('Failed to navigate to liked artwork home:', err);
     }

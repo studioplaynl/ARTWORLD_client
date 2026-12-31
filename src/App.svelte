@@ -14,7 +14,7 @@
  */
   import * as Phaser from 'phaser';
 
-  import Router, { push } from 'svelte-spa-router';
+  import Router from 'svelte-spa-router';
   import { onMount, tick } from 'svelte';
   import { wrap } from 'svelte-spa-router/wrap';
   // import Phaser from 'phaser';
@@ -46,6 +46,7 @@
   import SelectedOnlinePlayerBar from './routes/components/SelectedOnlinePlayerBar.svelte';
   import AppLoader from './routes/components/AppLoader.svelte';
   import TopBar from './routes/components/TopBar.svelte';
+  import MiniMap from './routes/components/MiniMap.svelte';
   import AchievementAnimation from './routes/components/AchievementAnimation.svelte';
   import TutLoader from './routes/tutorials/TutLoader.svelte';
   import Notifications from './routes/components/Notifications.svelte';
@@ -53,6 +54,7 @@
   import gameConfig from './routes/game/gameConfig';
   import ManageSession from './routes/game/ManageSession';
   import { PlayerPos, PlayerLocation } from './routes/game/playerState';
+  import Navigation from './routes/game/helpers/Navigation';
   import { DEFAULT_APP } from './constants';
 
   let game;
@@ -103,8 +105,8 @@
     if (!isLoggedIn) {
       dlog('NOT LOGGED IN');
       // we set Location to null to start fresh
-      PlayerLocation.set({ scene: null });
-      push('/login');
+      PlayerLocation.set({ scene: null, house: null });
+      Navigation.redirectToLogin();
     } else if (typeof game === 'undefined' && mounted) {
       sessionCheck();
 
@@ -207,6 +209,7 @@
   <EditHome on:deleteHomeElementPhaser={handleDeleteHomeElementPhaser}/>
   <AppLoader />
   <TopBar />
+  <MiniMap />
   <AchievementAnimation />
   <TutLoader />
 {/if}

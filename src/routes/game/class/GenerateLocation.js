@@ -1,15 +1,9 @@
 /* eslint-disable brace-style */
-import { push } from 'svelte-spa-router';
-// import { get } from 'svelte/store';
-// import SceneSwitcher from './SceneSwitcher';
 import { dlog } from '../../../helpers/debugLog';
 import ManageSession from '../ManageSession';
-import { DEFAULT_HOME, SCENE_INFO, AVATAR_BASE_SIZE } from '../../../constants';
-import { PlayerPos, PlayerLocation, PlayerUpdate } from '../playerState';
-import { ART_DISPLAY_SIZE } from '../../../constants';
-import { PlayerHistory } from '../playerState';
+import { DEFAULT_HOME } from '../../../constants';
+import Navigation from '../helpers/Navigation';
 import * as Phaser from 'phaser';
-import { get } from 'svelte/store';
 
 export default class GenerateLocation extends Phaser.GameObjects.Container {
   constructor(config) {
@@ -319,109 +313,34 @@ export default class GenerateLocation extends Phaser.GameObjects.Container {
     this.setSize(width, width, false);
 
     this.enterArea.on('pointerdown', () => {
-      // check when entering the location if it is an URL or scene
       ManageSession.playerIsAllowedToMove = false;
 
-      // TODO: Add comments
-      // Not sure when this gets called.. Maybe MarioSound?
-      if (typeof this.internalUrl !== 'undefined') {
-        dlog('internal url 1');
-        this.scene.scene.pause();
-        const baseUrl = window.location.href.split('?')[0];
-        const url = `${baseUrl}#/${this.internalUrl}`;
-        dlog('baseUrl, url', baseUrl, url);
-
-        const s = window.open(url, '_parent');
-
-        if (s && s.focus) {
-          dlog('internal url 2');
-          s.focus();
-          // window.location.reload()
-        } else if (!s) {
-          dlog('internal url 3');
-          window.location.href = url;
-          // window.location.reload()
-        }
+      if (typeof this.internalUrl !== 'undefined' && this.internalUrl !== null) {
+        Navigation.goToPage(`/${this.internalUrl}`);
+        return;
       }
 
-      // Check if it is an external URL
       if (typeof this.externalUrl !== 'undefined' && this.externalUrl !== null) {
-        this.scene.scene.pause();
-
         const url = this.externalUrl;
         const s = window.open(url, '_parent');
-
         if (s && s.focus) {
           s.focus();
         } else if (!s) {
           window.location.href = url;
         }
-      } else if (typeof this.locationDestination !== 'undefined') {
-        // Update player history when there is a locationDestination
-        PlayerLocation.set({
-          scene: this.locationDestination,
-          house: this.userHome,
-          parent: this.parentScene,
-        });
-
-        // Handle scene switching logic
-        const targetLocation = {
-          scene: this.locationDestination,
-          house: this.userHome,
-        };
-
-        PlayerLocation.set(targetLocation);
+        return;
       }
 
-      //
-      if (typeof this.appUrl !== 'undefined') {
-        // Add a leading slash as apps should reflect URLs
-        if (this.appUrl.split('')[0] !== '/') this.appUrl = `/${this.appUrl}`;
-        dlog('push(this.appUrl)', this.appUrl);
-        if (this.appUrl === '/mariosound') {
-          setTimeout(() => {
-            window.location.reload();
-          }, 300);
-          push(this.appUrl);
-        } else {
-          push(this.appUrl);
-        }
+      if (typeof this.appUrl !== 'undefined' && this.appUrl !== null) {
+        Navigation.openApp(this.appUrl);
+        return;
       }
 
-      //
-      if (typeof this.locationDestination !== 'undefined') {
-        // dlog('HistoryBug: this.locationDestination = ', this.locationDestination);
-
-        const targetLocation = {
-          scene: DEFAULT_HOME,
-          house: this.userHome,
-        };
-
-        // When we go into a house, we place the player left, in the middle
+      if (typeof this.locationDestination !== 'undefined' && this.locationDestination !== null) {
         if (this.locationDestination === DEFAULT_HOME) {
-          console.log('Entering DEFAULT_HOME - Current History:', get(PlayerHistory));
-          console.log('Setting target location:', targetLocation);
-
-          PlayerLocation.set(targetLocation);
-          console.log('After PlayerLocation.set - History:',  get(PlayerHistory));
-
-          // const targetScene = SCENE_INFO.find((i) => i.scene === DEFAULT_HOME);
-          // const PosX = -(targetScene.sizeX / 2) + AVATAR_BASE_SIZE * 2;
-          
-          // PlayerUpdate.set({ forceHistoryReplace: false });
-          // console.log('Setting PlayerPos with forceHistoryReplace:false');
-          // PlayerPos.set({
-          //   x: PosX, 
-          //   y: ART_DISPLAY_SIZE / 2,
-          // });
-          // console.log('After PlayerPos.set - History:',  get(PlayerHistory));
+          Navigation.navigateToHome(this.userHome);
         } else {
-          targetLocation.scene = this.locationDestination;
-          targetLocation.house = this.userHome;
-          // we add parent scene so we can show bread crumb navigation buttons
-          targetLocation.parent = this.parentScene;
-
-          PlayerLocation.set(targetLocation);
+          Navigation.navigateToWorld(this.locationDestination);
         }
       }
     });

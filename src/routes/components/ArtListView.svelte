@@ -17,7 +17,6 @@
  */
 
 import { onDestroy } from 'svelte';
-import { push } from 'svelte-spa-router';
 import { useFilteredArtworksStore } from '../../storage';
 import { dlog } from '../../helpers/debugLog';
 import VisibilityToggle from './VisibilityToggle.svelte';
@@ -30,7 +29,7 @@ import {
 } from '../../constants';
 import ArtworkLoader from './ArtworkLoader.svelte';
 import PlaceHomeElement from './PlaceHomeElement.svelte';
-import { PlayerHistory } from '../game/playerState';
+import Navigation from '../game/helpers/Navigation';
 
 export let dataType = '';
 export let showVisibilityToggle = false;
@@ -55,10 +54,7 @@ const {
 
 /* Make a new artwork */
 function addNew() {
-  // open the relevant app
-  const value = `/${dataType}`;
-  push(value);
-  PlayerHistory.push(value);
+  Navigation.openApp(dataType);
 }
 
 function toggleSendTo(e, rowKey) {

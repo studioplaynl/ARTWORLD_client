@@ -1,5 +1,4 @@
 import { writable } from 'svelte/store';
-import { push } from 'svelte-spa-router';
 import { Session as NakamaSession } from '@heroiclabs/nakama-js';
 import { dwarn } from './helpers/debugLog';
 
@@ -26,9 +25,7 @@ Session.subscribe((value) => {
     localStorage.setItem('Session', JSON.stringify(value));
   } else {
     localStorage.removeItem('Session'); // for logout
-
-    dwarn('Session received NO value, redirect to login route');
-    push('/login');
+    dwarn('Session received NO value, App.svelte will redirect to login route');
   }
 });
 

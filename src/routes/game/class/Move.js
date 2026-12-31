@@ -2,7 +2,11 @@
 /* eslint-disable class-methods-use-this */
 import ManageSession from '../ManageSession';
 import CoordinatesTranslator from './CoordinatesTranslator';
-import { PlayerPos } from '../playerState';
+import {
+  registerPositionTeleportHandler,
+  syncPositionFromGame,
+} from '../helpers/Navigation';
+import { ShowItemsBar, SelectedOnlinePlayer } from '../../../session';
 // eslint-disable-next-line no-unused-vars
 import { dlog } from '../../../helpers/debugLog';
 import { AVATAR_BASE_SIZE } from '../../../constants';
@@ -11,28 +15,26 @@ import * as Phaser from 'phaser';
 
 class Move {
   constructor() {
-    PlayerPos.subscribe((pos) => {
-      // dlog('PlayerPos.subscribe this.moveByPositionStores(pos)');
-      // dlog('PlayerHistory', get(PlayerHistory));
-      this.moveByPositionStores(pos);
+    registerPositionTeleportHandler((x, y) => {
+      this.teleportTo(x, y);
     });
   }
 
-  /** Respond to changes in PlayerPos stores ( controlled through URLs or direct manipulation) */
-  moveByPositionStores(pos) {
+  /** Teleport the local avatar in the active scene (used for same-scene Back/Forward/teleports). */
+  teleportTo(x, y) {
     const { artworldToPhaser2DX, artworldToPhaser2DY } = CoordinatesTranslator;
 
     const scene = ManageSession.currentScene;
-    if (!scene) return;
-    if (pos.x !== null) {
-      scene.player.x = artworldToPhaser2DX(scene.worldSize.x, pos.x);
+    if (!scene || !scene.player || !scene.worldSize?.x || !scene.worldSize?.y) return;
+
+    scene.tweens?.killTweensOf(scene.player);
+    if (x !== null && typeof x === 'number') {
+      scene.player.x = artworldToPhaser2DX(scene.worldSize.x, x);
     }
-    if (pos.y !== null) {
-      scene.player.y = artworldToPhaser2DY(scene.worldSize.y, pos.y);
+    if (y !== null && typeof y === 'number') {
+      scene.player.y = artworldToPhaser2DY(scene.worldSize.y, y);
     }
-    //! is this why we didn't see first position of network player?
-    // Not working yet 100%, server side last position is not stored? Or
-    // that position is not parsed in onlinePlayers?
+    this.movingAnimation(scene, 'stop');
     this.sendMovement(scene);
   }
 
@@ -123,7 +125,13 @@ class Move {
     }
 
     // scene.physics.moveToObject(container, target, speed);
-    const duration = distance * 0.5;
+    if (container === scene.player) {
+      scene.tweens.killTweensOf(container);
+    }
+    const duration =
+      container === scene.player
+        ? Math.max(120, distance * 0.5)
+        : distance * 0.5;
 
     scene.tweens.add({
       targets: container,
@@ -164,11 +172,11 @@ class Move {
     // we dont send the stop command, we stop the animation locally when the moveTo tween is finished
     // ManageSession.sendMoveMessage(scene, scene.player.x, scene.player.y, 'stop');
     // dlog('ManageSession.sendMoveMessage', scene.player.x, scene.player.y, 'stop');
-    // update last player position in PlayerPos for when the player is reloaded inbetween scenes
-    PlayerPos.set({
-      x: Math.round(phaser2DToArtworldX(scene.worldSize.x, scene.player.x)),
-      y: Math.round(phaser2DToArtworldY(scene.worldSize.y, scene.player.y)),
-    });
+    // update last player position in URL (replaceState only, never pushes history)
+    syncPositionFromGame(
+      Math.round(phaser2DToArtworldX(scene.worldSize.x, scene.player.x)),
+      Math.round(phaser2DToArtworldY(scene.worldSize.y, scene.player.y)),
+    );
 
     // play "stop" animation
     this.movingAnimation(scene, 'stop');
@@ -311,6 +319,70 @@ class Move {
 
     ManageSession.isClicking = false;
     ManageSession.playerIsAllowedToMove = false;
+  }
+
+  /**
+   * Move the player to a normalized (u, v) position in [0, 1] from the minimap.
+   */
+  moveToNormalizedPoint(u, v) {
+    const scene = ManageSession.currentScene;
+    if (
+      !scene ||
+      !scene.sys?.isActive() ||
+      scene.scene?.isPaused?.() ||
+      !scene.player ||
+      !scene.worldSize?.x ||
+      !scene.worldSize?.y
+    ) {
+      return;
+    }
+
+    ManageSession.movingByDragging = false;
+    ManageSession.playerIsAllowedToMove = false;
+
+    const clampedU = Math.max(0, Math.min(1, u));
+    const clampedV = Math.max(0, Math.min(1, v));
+
+    const targetX = Math.max(
+      AVATAR_BASE_SIZE,
+      Math.min(scene.worldSize.x - AVATAR_BASE_SIZE, clampedU * scene.worldSize.x),
+    );
+    const targetY = Math.max(
+      AVATAR_BASE_SIZE,
+      Math.min(scene.worldSize.y - AVATAR_BASE_SIZE, clampedV * scene.worldSize.y),
+    );
+
+    ShowItemsBar.set(false);
+    SelectedOnlinePlayer.set(null);
+
+    const distance = Phaser.Math.Distance.Between(
+      scene.player.x,
+      scene.player.y,
+      targetX,
+      targetY,
+    );
+
+    if (distance < 5) {
+      scene.tweens.killTweensOf(scene.player);
+      scene.player.setPosition(targetX, targetY);
+      this.movingAnimation(scene, 'stop');
+      const { phaser2DToArtworldX, phaser2DToArtworldY } = CoordinatesTranslator;
+      syncPositionFromGame(
+        Math.round(phaser2DToArtworldX(scene.worldSize.x, targetX)),
+        Math.round(phaser2DToArtworldY(scene.worldSize.y, targetY)),
+      );
+      this.sendMovement(scene);
+      return;
+    }
+
+    const cappedDistance = Math.min(distance, 3000);
+
+    this.moveObjectToTarget(
+      scene,
+      scene.player,
+      new Phaser.Math.Vector2(targetX, targetY),
+      cappedDistance,
+    );
   }
 
   sendMovement(scene) {

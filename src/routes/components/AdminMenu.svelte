@@ -1,9 +1,10 @@
 <script>
   import { fly } from 'svelte/transition';
-  import { location, push } from 'svelte-spa-router';
+  import { location } from 'svelte-spa-router';
   import { locale, locales, init, addMessages, _ } from 'svelte-i18n';
   import { logout } from '../../helpers/nakamaHelpers';
   import { Session, Profile } from '../../session';
+  import Navigation from '../game/helpers/Navigation';
 
   import en from '../../language/en/en.json';
   import nl from '../../language/nl/nl.json';
@@ -66,21 +67,88 @@
         </select>
         <div class="userInfo">
           <ul class="menu">
-            <li><a href="/#/" on:click={closeMenu}>{$_('nav.game')}</a></li>
+            <li>
+              <a
+                href="/#/game"
+                on:click|preventDefault={() => {
+                  closeMenu();
+                  Navigation.returnToGame();
+                }}
+              >{$_('nav.game')}</a>
+            </li>
             {#if role === 'admin'}
-              <li><a href="/#/admin" on:click={closeMenu}>{$_('role.admin')}</a></li>
-              <li><a href="/#/moderator" on:click={closeMenu}>{$_('role.moderator')}</a></li>
-              <li><a href="/#/debug" on:click={closeMenu}>Debug page</a></li>
-              <li><a href="/#/upload" on:click={closeMenu}>{$_('nav.upload')}</a></li>
+              <li>
+                <a
+                  href="/#/admin"
+                  on:click|preventDefault={() => {
+                    closeMenu();
+                    Navigation.goToPage('/admin');
+                  }}
+                >{$_('role.admin')}</a>
+              </li>
+              <li>
+                <a
+                  href="/#/moderator"
+                  on:click|preventDefault={() => {
+                    closeMenu();
+                    Navigation.goToPage('/moderator');
+                  }}
+                >{$_('role.moderator')}</a>
+              </li>
+              <li>
+                <a
+                  href="/#/debug"
+                  on:click|preventDefault={() => {
+                    closeMenu();
+                    Navigation.goToPage('/debug');
+                  }}
+                >Debug page</a>
+              </li>
+              <li>
+                <a
+                  href="/#/upload"
+                  on:click|preventDefault={() => {
+                    closeMenu();
+                    Navigation.goToPage('/upload');
+                  }}
+                >{$_('nav.upload')}</a>
+              </li>
             {:else if role === 'moderator'}
-              <li><a href="/#/moderator" on:click={closeMenu}>{$_('role.moderator')}</a></li>
-              <li><a href="/#/upload" on:click={closeMenu}>{$_('nav.upload')}</a></li>
+              <li>
+                <a
+                  href="/#/moderator"
+                  on:click|preventDefault={() => {
+                    closeMenu();
+                    Navigation.goToPage('/moderator');
+                  }}
+                >{$_('role.moderator')}</a>
+              </li>
+              <li>
+                <a
+                  href="/#/upload"
+                  on:click|preventDefault={() => {
+                    closeMenu();
+                    Navigation.goToPage('/upload');
+                  }}
+                >{$_('nav.upload')}</a>
+              </li>
             {/if}
           </ul>
           {#if $Session == null}
-            <button on:click={() => { closeMenu(); push('/login'); }}>{$_('nav.login')}</button>
+            <button
+              on:click={() => {
+                closeMenu();
+                Navigation.redirectToLogin();
+              }}
+            >{$_('nav.login')}</button>
           {:else}
-            <a href="/#/profile" on:click={closeMenu}>{$Session.username}</a>
+            <a
+              href="/#/profile"
+              on:click|preventDefault={() => {
+                closeMenu();
+                Navigation.goToPage('/profile');
+              }}
+            >{$Session.username}</a>
             <button on:click={() => { closeMenu(); logout(); }}>{$_('nav.logout')}</button>
           {/if}
         </div>
@@ -178,7 +246,13 @@
       position: fixed;
       top: 72px;
       right: 0px;
-      z-index: 5;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .open-button {
+      margin-top: 118px;
+      margin-right: 16px;
     }
 
     .nav {
@@ -195,7 +269,7 @@
       position: fixed;
       top: 72px;
       left: 0;
-      z-index: 5;
+      z-index: 20;
       width: 100vw;
       pointer-events: none;
     }

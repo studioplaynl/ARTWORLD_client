@@ -2,7 +2,6 @@
 /* eslint-disable camelcase */
 /* eslint-disable no-use-before-define */
 import { get } from 'svelte/store';
-import { push, querystring } from 'svelte-spa-router';
 import { client } from '../nakama.svelte';
 
 import { Success, Session, Profile, Error } from '../session';
@@ -32,7 +31,6 @@ export async function login(email, _password) {
         const session = response;
         Session.set(session);
         await getAccount();
-        push(`/game?${get(querystring)}`);
         setLoader(false);
         resolve(session);
       })
@@ -42,10 +40,8 @@ export async function login(email, _password) {
           parseInt(err.status, 10) === 401
         ) {
           Error.set('invalid username');
-          push(`/login?${get(querystring)}`);
         } else {
           Error.set(`Unknown error, status ${err.status}`);
-          push(`/login?${get(querystring)}`);
         }
         // dlog('error in login, returning null');
         setLoader(false);

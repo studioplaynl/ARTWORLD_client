@@ -2,124 +2,64 @@ import { get } from 'svelte/store';
 import { Profile } from '../../../session';
 import ManageSession from '../ManageSession';
 import { listObjects } from '../../../helpers/nakamaHelpers';
-import { DEFAULT_SCENE, DEFAULT_HOME } from '../../../constants';
-import { PlayerPos, PlayerLocation, PlayerHistory } from '../playerState';
-// import { Addressbook, Liked, Achievements, ModeratorLiked } from '../../../storage';
+import { DEFAULT_SCENE, DEFAULT_WORLD_SPAWN } from '../../../constants';
 import { dlog } from '../../../helpers/debugLog';
-import { 
-  parseQueryString, 
-  checkIfSceneIsAllowed, 
-  checkIfLocationLooksLikeAHouse, 
-  updateLastValidState 
-} from '../helpers/UrlHelpers';
+import { checkIfLocationLooksLikeAHouse } from '../helpers/UrlHelpers';
+import Navigation from '../helpers/Navigation';
 
 import * as Phaser from 'phaser';
 
 export default class GameOnboarding extends Phaser.Scene {
-  // debug = false;
-
   constructor() {
     super('GameOnboarding');
-    // this.fallBackLocation = 'Artworld';
   }
 
   async create() {
-    //* check if the user profile is loaded, to be able to send the player to the right location
-    //* check if there are params in the url, to send the player to that location instead
-
-    // Parse the current query string
-    parseQueryString();
-
     const profile = get(Profile);
-    // dlog('profile: ', profile);
+    const initial = Navigation.resolveInitialGameState(profile);
 
-    // If there is no location parameter in the url..
-    if (get(PlayerLocation).scene === null) {
-      if (profile.meta?.PosX && profile.meta?.PosY) {
-        PlayerPos.set({
-          x: Math.round(profile.meta.PosX),
-          y: Math.round(profile.meta.PosY),
-        });
-      }
-      if (profile.meta?.Location && checkIfLocationLooksLikeAHouse(profile.meta.Location)) {
-        PlayerLocation.set({
-          scene: DEFAULT_HOME,
-          house: profile.meta.Location,
-        });
-      } else if (profile.meta?.Location && checkIfSceneIsAllowed(profile.meta.Location)) {
-        PlayerLocation.set({
-          scene: profile.meta.Location,
-          house: null,
-        });
-      }
-    }
-
-    // If a position is null, randomise it..
-    if (get(PlayerPos).x === null && get(PlayerPos).y === null) {
-      PlayerPos.set({
-        x: Math.floor(Math.random() * 300 - 150),
-        y: Math.floor(Math.random() * 300 - 150),
-      });
-    }
-
-    const targetScene = get(PlayerLocation).scene;
-    const targetHouse = get(PlayerLocation).house;
-
-    // Check if scene exists and is valid, if not: set DEFAULT_SCENE
-    if (!targetScene || !checkIfSceneIsAllowed(targetScene)) {
-      dlog('invalid scene');
-      PlayerLocation.set({
-        scene: DEFAULT_SCENE,
-        house: null,
-      });
-      // Don't store this change in scene in the history..
-      PlayerHistory.pop();
-    }
+    let targetScene = initial.scene;
+    let targetHouse = initial.house;
 
     if (targetHouse && checkIfLocationLooksLikeAHouse(targetHouse)) {
-      listObjects('home', targetHouse, 1)
-        .catch(() => {
-          // No objects found for this ID, switch to default scene
-          dlog(`This ID (${targetHouse}) has no objects, switching to default scene`);
-          PlayerLocation.set({
-            scene: DEFAULT_SCENE,
-            house: null,
+      try {
+        await listObjects('home', targetHouse, 1);
+      } catch (err) {
+        // No objects found for this ID, switch to default scene via replace (no extra history entry)
+        dlog(`This ID (${targetHouse}) has no objects, switching to default scene`);
+        targetScene = DEFAULT_SCENE;
+        targetHouse = null;
+        if (!initial.isDeepLinkedOverlay) {
+          Navigation.navigateToWorld(DEFAULT_SCENE, {
+            x: DEFAULT_WORLD_SPAWN.x,
+            y: DEFAULT_WORLD_SPAWN.y,
+            replace: true,
           });
-          // Don't store this change in scene in the history..
-          PlayerHistory.pop();
-          this.launchGame();
-        })
-        .then(() => {
-          // Objects were found, so we continue to launch
-          this.launchGame();
-        });
-    } else {
-      // Launch in DEFAULT_SCENE
-      this.launchGame();
+        }
+      }
     }
 
-    updateLastValidState(); // Store initial valid state
+    await this.launchGame(targetScene, targetHouse);
   }
 
-  async launchGame() {
-    const targetScene = get(PlayerLocation).scene;
-    const targetHouse = get(PlayerLocation).house;
-
+  async launchGame(targetScene, targetHouse) {
     dlog('Launch: ', targetScene, targetHouse);
 
     try {
       dlog('START CREATE SOCKET');
-        // Create socket and wait for connection
-        await ManageSession.createSocket();
-        await ManageSession.waitForConnection();
+      await ManageSession.createSocket();
+      await ManageSession.waitForConnection();
 
-        // Launch scenes
-        this.scene.start(targetScene, { user_id: targetHouse });
-        this.scene.launch('UIScene');
+      this.scene.start(targetScene, targetHouse ? { user_id: targetHouse } : undefined);
+      this.scene.launch('UIScene');
 
+      await Navigation.setPhaserReady({
+        scene: targetScene,
+        house: targetHouse || null,
+      });
     } catch (error) {
-        dlog('Failed to launch game:', error);
-        throw error;
+      dlog('Failed to launch game:', error);
+      throw error;
     }
   }
 }

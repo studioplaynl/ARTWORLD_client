@@ -1,30 +1,19 @@
 <script>
-  import { fade } from 'svelte/transition';
-  import { pop, push } from 'svelte-spa-router';
-  import { onMount, onDestroy } from 'svelte';
-  import {
-    PlayerHistory,
-    PlayerZoom,
-    PlayerLocation,
-    PlayerPos,
-    PlayerUpdate,
-  } from '../game/playerState';
-  import { miniMapDimensions, miniMapPosition, Addressbook } from '../../storage';
-  import { DEFAULT_SCENE, SCENE_INFO, MINIMAP_MARGIN } from '../../constants';
-  import { getAvatar, getAccount, getObject, convertImage, addFriend } from '../../helpers/nakamaHelpers';
+  import { location } from 'svelte-spa-router';
+  import { onMount } from 'svelte';
+  import { CanGoBack, PlayerLocation } from '../game/playerState';
+  import { DEFAULT_APP, DEFAULT_SCENE, SCENE_INFO } from '../../constants';
+  import { getAccount, getObject, convertImage } from '../../helpers/nakamaHelpers';
   import { findParentScenes } from '../game/helpers/UrlHelpers';
-  import { homeIsOfSelf } from '../../session';
+  import Navigation from '../game/helpers/Navigation';
+  import { CurrentApp } from '../../session';
   import ArtworkLoader from './ArtworkLoader.svelte';
-  import ManageSession from '../game/ManageSession';
-  import { getDeviceType } from '../../helpers/deviceDetection';
-  // import { dlog } from '../game/helpers/debugLog';
 
   let currentLocation = '';
   let userInfo = null;
   let homeImageUrl = '';
   let avatarUrl = '';
   let parentScenes = [];
-  let miniMap = {x: MINIMAP_MARGIN, y: MINIMAP_MARGIN};
   let addressbookEntries = [];
   let showAddressbook = false;
   let addressbookContainer;
@@ -36,21 +25,25 @@
   }
 
   const updatePillPosition = () => {
-    const allPills = document.querySelectorAll('.pill-button, .pill-text, .pill-container');
     const topbar = document.querySelector('.topbar');
-    
+    if (!topbar) return;
+    const allPills = document.querySelectorAll('.pill-button, .pill-text, .pill-container');
+
     if (allPills.length === 0) {
       topbar.classList.add('no-pills');
     } else {
       topbar.classList.remove('no-pills');
     }
-    
+
     const lastPill = allPills[allPills.length - 1];
     if (lastPill) {
-      const position = lastPill.offsetLeft / topbar.offsetWidth * 100;
+      const position = (lastPill.offsetLeft / topbar.offsetWidth) * 100;
       topbar.style.setProperty('--last-pill-position', `${position}%`);
     }
   };
+
+  $: isGameRoute = $location === '/' || $location === '/game' || $location === '';
+  $: visible = Boolean($CurrentApp === DEFAULT_APP && isGameRoute);
 
   onMount(async () => {
     PlayerLocation.subscribe(async (value) => {
@@ -74,36 +67,33 @@
           } else {
           }
           
-          // Normalize Azc value for storage key
-          const storageKey = userAzc.replace('Wereld', '');
-          
-          // Set parent scenes: [Azc, DefaultUserHome]
+          // Set parent scenes: [Azc]
           parentScenes = [userAzc];
-          currentLocation = {scene: value.scene, house: value.house};
+          currentLocation = { scene: value.scene, house: value.house };
 
           if (userInfo && userInfo.url) {
             avatarUrl = userInfo.url;
           }
 
-          // Use normalized storage key for getObject
-          const userHouseObject = await getObject(
-            'home',
-            storageKey,
-            userInfo.id
-          );
-          
+          // Fetch home thumbnail using exact Azc key (with legacy stripped-Wereld fallback)
+          let userHouseObject = null;
+          try {
+            userHouseObject = await getObject('home', userAzc, userInfo.id);
+          } catch (err) {
+            const fallbackKey = userAzc.replace('Wereld', '');
+            if (fallbackKey !== userAzc) {
+              userHouseObject = await getObject('home', fallbackKey, userInfo.id);
+            }
+          }
+
           if (userHouseObject && userHouseObject.value) {
             homeImageUrl = await convertImage(userHouseObject.value.url, '50', '50');
-          } else {
-            // Here we could handle stock house URL if needed
           }
         } catch (error) {
           console.error('Error getting house owner info:', error, {
             house: currentLocation.house,
-            userAzc: userAzc,
-            storageKey: storageKey
           });
-          currentLocation = {house: value.house};
+          currentLocation = { house: value.house };
         }
       } else {
         // Handle regular scenes (non-DefaultUserHome)
@@ -119,24 +109,6 @@
       // Add scene to addressbook if applicable
       // addToAddressbook();
     });
-
-    miniMapDimensions.subscribe((value) => {
-      miniMap = value;
-      setTimeout(updatePillPosition, 0);
-    });
-
-    //! turned off addressbook
-    // Addressbook.subscribe(entries => {
-    //   console.log('Addressbook entries updated:', entries);
-    //   addressbookEntries = entries;
-    // });
-    
-    //! Initial load of addressbook
-    // const initialEntries = await Addressbook.get();
-    // console.log('Initial addressbook load:', initialEntries);
-
-    //! Add click listener for closing addressbook
-    // document.addEventListener('click', handleClickOutside);
 
     // Initial measurements
     setTimeout(updatePillPosition, 0);
@@ -167,99 +139,26 @@
   //   document.removeEventListener('click', handleClickOutside);
   // });
 
-  $: showZoomButtons = getDeviceType() === 'desktop';
-
-  $: zoomButtonsStyle = ($miniMapPosition && $miniMapDimensions) ? `
-    position: absolute;
-    right: ${MINIMAP_MARGIN}px;
-    top: ${MINIMAP_MARGIN + $miniMapDimensions.y + 10}px;
-    display: ${showZoomButtons ? 'flex' : 'none'};
-    flex-direction: row;
-    justify-content: center;
-    gap: 5px;
-    z-index: 1000;
-    width: ${$miniMapDimensions.x}px;
-  ` : '';
-
   /** We send the player to the middle of artworld so there is a fixed orientation point
   //  We set the Position after the Location
   //  when we set the position we force the urlparser to do a replace on the history and url,
   //  with PlayerUpdate.set({ forceHistoryReplace: false });
   */
-  async function goHome() {
+  function goHome() {
     parentScenes = [];
-    PlayerLocation.set({
-      scene: DEFAULT_SCENE,
-    });
-    setTimeout(() => {
-      
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: 0,
-        y: 0,
-      });
-    }, 200);  
+    Navigation.navigateToWorld(DEFAULT_SCENE, { x: 0, y: 0 });
   }
 
-  /**  pop() sets off a reaction where the url is parsed, and the player is taken back
-   *   PlayerHistory.pop() is to reflect the state there
-  */
-  async function goBack() {
-    console.log('goBack - Current PlayerHistory:', $PlayerHistory);
-    if ($PlayerHistory.length > 1) {
-      console.log('goBack - Before pop:', $PlayerHistory);
-      PlayerHistory.pop();
-      console.log('goBack - After pop:', $PlayerHistory); 
-      pop();
-      console.log('goBack - After URL pop:', window.location.href);
-    }
+  function goBack() {
+    Navigation.goBack();
   }
 
   async function goToScene(scene) {
-    if (currentLocation.scene === 'DefaultUserHome') {
-      // Get the house object to find its position
-      try {
-        const userHouseObject = await getObject(
-          'home',
-          scene,
-          currentLocation.house
-        );
-
-        PlayerLocation.set({ scene });
-
-        // Place player next to the house if position exists
-        if (typeof userHouseObject.value.posX !== 'undefined' && 
-            typeof userHouseObject.value.posY !== 'undefined') {
-          const playerPosX = userHouseObject.value.posX - 80;
-          const playerPosY = userHouseObject.value.posY - 100;
-
-          PlayerUpdate.set({ forceHistoryReplace: false });
-          PlayerPos.set({
-            x: playerPosX,
-            y: playerPosY,
-          });
-        }
-      } catch (error) {
-        console.error('Error fetching house position:', error);
-        // Fallback to just scene navigation
-        PlayerLocation.set({ scene });
-      }
+    if (currentLocation.scene === 'DefaultUserHome' && currentLocation.house) {
+      await Navigation.goToUserHouseExterior(currentLocation.house);
     } else {
-      // Simple scene navigation
-      PlayerLocation.set({ scene });
+      Navigation.navigateToWorld(scene);
     }
-  }
-
-  async function zoomIn() {
-    PlayerZoom.in();
-  }
-
-  function zoomReset() {
-    PlayerZoom.reset();
-  }
-
-  function zoomOut() {
-    PlayerZoom.out();
   }
 
   function findSceneDisplayName(sceneName) {
@@ -325,9 +224,10 @@
   // }
 </script>
 
+{#if visible}
 <div class="topbar">
   <!-- go back in history button -->
-  <button on:click="{goBack}" class="back-button" class:hidden="{$PlayerHistory.length <= 1}">
+  <button on:click="{goBack}" class="back-button" class:hidden="{!$CanGoBack}">
     <img
       class="TopIcon"
       id="back"
@@ -470,32 +370,8 @@
       </div>
     {/if}
   </div> -->
-
-  <!-- Add zoom buttons -->
-  <div class="zoom-buttons">
-    <button on:click="{zoomOut}" id="zoomOut">
-      <img
-        class="TopIcon"
-        src="/assets/SHB/svg/AW-icon-minus.svg"
-        alt="Zoom out"
-      />
-    </button>
-    <button on:click="{zoomReset}" id="zoomReset">
-      <img
-        class="TopIcon"
-        src="assets/SHB/svg/AW-icon-zoom-reset.svg"
-        alt="Reset zoom"
-      />
-    </button>
-    <button on:click="{zoomIn}" id="zoomIn">
-      <img
-        class="TopIcon"
-        src="./assets/SHB/svg/AW-icon-plus.svg"
-        alt="Zoom in"
-      />
-    </button>
-  </div>
 </div>
+{/if}
 
 <style>
 
@@ -537,14 +413,11 @@
   }
 
   .topbar {
-    position: fixed;
-    left: 0;
-    top: 0;
     margin: 16px;
     display: flex;
     align-items: center;
-    max-width: calc(100vw - 32px);
-    flex-wrap: nowrap;  
+    max-width: calc(100vw - 156px);
+    flex-wrap: nowrap;
     gap: 6px;
     position: relative;
     min-height: 40px;
@@ -810,36 +683,5 @@
 
   .topbar.no-pills::before {
     display: none;
-  }
-
-  .zoom-buttons {
-    position: absolute;
-    right: 6%;
-    top: 0;
-    display: flex;
-    gap: 5px;
-  }
-
-  .zoom-buttons button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    background: transparent;
-    border: none;
-    cursor: pointer;
-  }
-
-  .zoom-buttons img {
-    width: 100%;
-    height: 100%;
-    max-width: 40px;
-    max-height: 40px;
-  }
-
-  /* Ensure the zoom buttons are on the same y-axis as the topbar */
-  .topbar {
-    position: relative;
   }
 </style>

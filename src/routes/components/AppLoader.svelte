@@ -1,8 +1,7 @@
 <script>
   import { onDestroy, tick } from 'svelte';
   import { parse } from 'qs';
-  import { get } from 'svelte/store';
-  import { pop, push, querystring, loc } from 'svelte-spa-router';
+  import { querystring, loc } from 'svelte-spa-router';
   import Drawing from '../apps/DrawingApp.svelte';
   import Stopmotion from '../apps/StopMotionApp.svelte';
   import Mariosound from '../apps/MarioSequencer.svelte';
@@ -22,8 +21,8 @@
     getDateAndTimeFormatted,
     updateObject,
   } from '../../helpers/nakamaHelpers';
-  import { PlayerHistory } from '../game/playerState';
-  import { DEFAULT_SCENE, PERMISSION_READ_PUBLIC, isValidApp, DEFAULT_APP } from '../../constants';
+  import Navigation from '../game/helpers/Navigation';
+  import { PERMISSION_READ_PUBLIC, isLoaderApp } from '../../constants';
   import AppContainer from './AppContainer.svelte';
   import Preview from '../apps/Preview.svelte';
   
@@ -56,16 +55,37 @@
   // Object containing the current Apps rendered data (whatever needs saving)
   let data = null; // synced with drawing app
   let changes = 0; // synced with drawing app
+  let isSaving = false;
 
   // keep the displayName updated in currentFile, always up to date for saving etc
   $: {
     currentFile.displayName = displayName;
   }
 
+  /** Register async auto-save hook so Browser Back / AdminMenu navigation saves before unmounting */
+  async function handleBeforeLeaveApp() {
+    if (isSaving) return;
+
+    if ($CurrentApp === 'avatar' && ManageSession.userProfile?.id) {
+      getAccount(ManageSession.userProfile.id);
+    }
+
+    if (changes > 0 && drawing?.saveHandler) {
+      await saveData(false);
+    } else if (changes < 1 && currentFile.loaded && userIsOwner) {
+      await saveData(false);
+    }
+
+    currentFile = { loaded: false };
+    data = null;
+    changes = 0;
+  }
+
+  Navigation.registerBeforeLeaveApp(handleBeforeLeaveApp);
 
   /** Subscribe to 'loc', as changes to location AND querystring should trigger this evaluation */
   const unsubscribe = loc.subscribe(async () => {
-    // We need to wait a tick, as sometimes querystring and locations dont match yet (??)
+    // We need to wait a tick, as sometimes querystring and locations dont match yet
     await tick();
 
     // Update the parsedQuery (used in various places)
@@ -80,12 +100,9 @@
     }
   });
 
-  /** App may be loaded if it is NOT the game but IS listed as valid */
+  /** App may be loaded if it is a real AppLoader art app */
   function isValidLoaderApp(appName) {
-    return (
-      appName !== DEFAULT_APP && // Dont run on the game
-      isValidApp(appName) // But do run for valid apps
-    );
+    return isLoaderApp(appName);
   }
 
   /** Query is valid if it contains both userId & key */
@@ -95,202 +112,130 @@
 
   onDestroy(() => {
     unsubscribe();
+    Navigation.registerBeforeLeaveApp(null);
   });
 
-  /** Close the app, and send user to a previous location OR the default scene */
+  /** Close the app, and send user to previous location OR default game scene */
   async function closeApp() {
-    // First update the avatar for the user
-    if ($CurrentApp === 'avatar') {
+    if ($CurrentApp === 'avatar' && ManageSession.userProfile?.id) {
       getAccount(ManageSession.userProfile.id);
     }
 
-    // Reset local variables
+    // Reset local variables before navigating so beforeLeaveApp is a no-op
     currentFile = { loaded: false };
-
     data = null;
     changes = 0;
 
-    // If a user has been here for a little while, just bring them where they were before
-    if (get(PlayerHistory).length > 1) {
-      dlog('pop spa router, PlayerHistory.pop');
-      pop();
-      PlayerHistory.pop();
-    } else {
-      // Else, if a user came here through a deep link, forward to app defaults
-      const value = `/${DEFAULT_APP}?location=${DEFAULT_SCENE}`;
-      push(value);
-      PlayerHistory.push(value);
-    }
+    Navigation.closeApp();
   }
 
   /** Save the current data to the appropriate targets
-   * @param {boolean} andClose Should the AppContainer afterwards?
+   * @param {boolean} andClose Should the AppContainer close afterwards?
    */
   async function saveData(andClose) {
-    // NO changes? We don't need to save changesanything.
+    if (isSaving) return;
 
-    //! if only the displayName changed, the object should be updated but not the image
-    //! for now: update the object always
     if (changes < 1) {
-      setLoader(true);
-
-      if (andClose) {
-        if (currentFile.loaded) {
+      if (currentFile.loaded && userIsOwner) {
+        setLoader(true);
+        try {
           const tempValue = {
             displayname: displayName,
             url: currentFile.awsUrl,
             version: '0',
           };
-          const userID = currentFile.user_id;
-
-          // updateTitle(currentFile.type, currentFile.key, displayName, userID)
-
-          // updateObject(type, name, value, pub, userID)
-          Promise.all([
-            updateObject(
-              currentFile.type,
-              currentFile.key,
-              tempValue,
-              currentFile.status,
-              userID,
-            ),
-          ])
-            .then(() => {
-              dlog('saved object only: ');
-              dlog('currentFile.type: ', currentFile.type);
-              dlog('currentFile.key: ', currentFile.key);
-              dlog('tempValue: ', tempValue);
-              dlog(
-                'currentFile.permission_read: ',
-                currentFile.permission_read,
-              );
-              dlog('currentFile.status: ', currentFile.status);
-              dlog('currentFile: ', currentFile);
-            })
-            .catch((error) => {
-              Error.set(error);
-              setLoader(false);
-            });
+          const userID = currentFile.userId;
+          await updateObject(
+            currentFile.type,
+            currentFile.key,
+            tempValue,
+            currentFile.status,
+            userID,
+          );
+          dlog('saved object metadata only:', currentFile.type, currentFile.key);
+        } catch (error) {
+          Error.set(error);
+        } finally {
           setLoader(false);
-        } else {
-          dlog('no changes saved');
         }
-        //! currentFile bug
+      } else {
+        dlog('no changes saved');
+      }
 
-        setLoader(false);
-
+      if (andClose) {
         closeApp();
       }
       return;
     }
 
-    setLoader(true);
-
-    // save as a new file when having edited Avatar or House
-    if ($CurrentApp === 'avatar' || $CurrentApp === 'house') {
-      // check if it is a new file
-      if (currentFile.new === false) {
-        // const { displayName } = currentFile;
-        currentFile.key = `${getDateAndTimeFormatted()}_${displayName}`;
-        currentFile.new = true;
-      }
+    if (!drawing?.saveHandler) {
+      if (andClose) closeApp();
+      return;
     }
 
-    // create the data to save
-    await drawing.saveHandler();
-    dlog('currentFile.status', currentFile.status);
+    isSaving = true;
+    setLoader(true);
 
-    /** Attempt to save the file, then resolve or reject after doing so */
-    const uploadPromise = new Promise((resolve, reject) => {
+    try {
+      // save as a new file when having edited Avatar or House
+      if ($CurrentApp === 'avatar' || $CurrentApp === 'house') {
+        if (currentFile.new === false) {
+          currentFile.key = `${getDateAndTimeFormatted()}_${displayName}`;
+          currentFile.new = true;
+        }
+      }
+
+      // create the data to save
+      await drawing.saveHandler();
+      dlog('currentFile.status', currentFile.status);
+
       const blobData = dataURItoBlob(data);
-      dlog('currentFile', currentFile);
-
-      uploadImage(
-        currentFile.key, // ook wel title/name
-        currentFile.type, // collection
-        blobData, // img as blob
+      const url = await uploadImage(
+        currentFile.key,
+        currentFile.type,
+        blobData,
         currentFile.status,
-        0, // version
+        0,
         currentFile.displayName,
-      )
-        .then((url) => {
-          currentFile.uploadUrl = url;
-          resolve(url);
-          dlog('currentFile after upload: ', currentFile);
-          const updatedCurrentFile = { ...currentFile };
+      );
+      currentFile.uploadUrl = url;
 
-          // eslint-disable-next-line no-unused-vars
-          const setHomePromise = new Promise(
-            (resolveSetHomePromise, rejectSetHomePromise) => {
-              if (currentFile.new && currentFile.type === 'house') {
-                const newHomeUrl = currentFile.uploadUrl;
-                setHome(currentFile.uploadUrl)
-                  .then(() => {
-                    myHome.create(newHomeUrl); // update the home
-                    resolveSetHomePromise();
-                  })
-                  .catch((error) => {
-                    dlog('setHomePromise error', error);
-                    rejectSetHomePromise();
-                  });
-              } else {
-                resolveSetHomePromise();
-              }
-            },
-          );
+      // Await post-save hooks so UI/home/avatar stores stay in sync
+      try {
+        if (currentFile.new && currentFile.type === 'house') {
+          await setHome(url);
+          await myHome.create(url);
+        } else if (currentFile.new && currentFile.type === 'avatar') {
+          await setAvatar(url);
+          await AvatarsStore.loadAvatars();
+        } else if (currentFile.type !== 'avatar' && currentFile.type !== 'house') {
+          const store = useArtworksStore(currentFile.type);
+          await store.loadArtworks($Profile.id);
+        }
+      } catch (postSaveErr) {
+        dlog('post-save hook error:', postSaveErr);
+      }
 
-          // eslint-disable-next-line no-unused-vars
-          const setAvatarPromise = new Promise(
-            (resolveSetAvatarPromise, rejectSetAvatarPromise) => {
-              if (currentFile.new && currentFile.type === 'avatar') {
-                setAvatar(currentFile.uploadUrl)
-                  .then(() => {
-                    AvatarsStore.loadAvatars();
-                    resolveSetAvatarPromise();
-                  })
-                  .catch((error) => {
-                    dlog('setAvatarPromise error', error);
-                    rejectSetAvatarPromise();
-                  });
-              } else {
-                resolveSetAvatarPromise();
-              }
-            },
-          );
+      dlog('artwork saved:', currentFile);
+      changes = 0;
+      data = null;
+    } catch (error) {
+      dlog('Upload ERROR:', error);
+      Error.set(error);
+      return;
+    } finally {
+      isSaving = false;
+      setLoader(false);
+    }
 
-          // eslint-disable-next-line no-unused-vars
-          const otherTypePromise = new Promise((resolve) => {
-            if (updatedCurrentFile.type !== 'avatar' && updatedCurrentFile.type !== 'house') {
-              setTimeout(async () => {
-                const store = useArtworksStore(updatedCurrentFile.type);
-                await store.loadArtworks($Profile.id);
-                }, 150);
-              resolve();
-            }
-          });
-          
-        })
-        .catch((error) => {
-          dlog('Upload ERROR:', error);
-          reject();
-        });
-    });
-
-    // Saving should be able to succeed or fail
-    Promise.all([uploadPromise]) // ,
-      .then(() => {
-        dlog('artwork saved:', currentFile);
-
-        setLoader(false);
-        if (andClose) closeApp();
-      })
-      .catch((error) => {
-        Error.set(error);
-        setLoader(false);
-      });
+    if (andClose) {
+      closeApp();
+    }
   }
 
   async function newFile() {
+    changes = 0;
+    data = null;
     const saveToCollection = $CurrentApp;
     displayName = await getRandomName();
     const tempKey = await getDateAndTimeFormatted();
@@ -306,6 +251,8 @@
   }
 
   async function loadFile() {
+    changes = 0;
+    data = null;
     currentFile.loaded = false;
 
     const userId = parsedQuery?.userId ?? null;
@@ -399,9 +346,7 @@
 </script>
 
 <AppContainer
-  open="{$CurrentApp !== null &&
-    $CurrentApp !== DEFAULT_APP &&
-    isValidApp($CurrentApp)}"
+  open="{$CurrentApp !== null && isLoaderApp($CurrentApp)}"
   on:close="{() => saveData(true)}"
   on:saveToFile="{() => saveToFile()}"
   on:clearCanvasBegin="{() => clearCanvas()}"

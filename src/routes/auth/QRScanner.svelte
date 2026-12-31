@@ -4,6 +4,7 @@
   import { onMount, onDestroy } from 'svelte';
   import jsQR from 'jsqr';
   import { login } from '../../helpers/nakamaHelpers';
+  import Navigation from '../game/helpers/Navigation';
   import { dlog } from '../../helpers/debugLog';
 
   export let email;
@@ -118,7 +119,9 @@
             const urlChunks = code.data.split('/');
             email = urlChunks[urlChunks.length - 2];
             password = urlChunks[urlChunks.length - 1];
-            login(email, password);
+            login(email, password).then(() => {
+              Navigation.completeLogin();
+            });
             redirect = true;
           }
         }

@@ -1,5 +1,4 @@
 import { get } from 'svelte/store';
-import { push } from 'svelte-spa-router';
 import ManageSession from '../ManageSession';
 
 import Background from '../class/Background';
@@ -9,11 +8,12 @@ import Player from '../class/Player';
 import CoordinatesTranslator from '../class/CoordinatesTranslator';
 
 import { dlog } from '../../../helpers/debugLog';
-import { PlayerHistory, PlayerPos } from '../playerState';
+import { PlayerPos } from '../playerState';
 import { SCENE_INFO } from '../../../constants';
 import { handlePlayerMovement } from '../helpers/InputHelper';
 import ServerCall from '../class/ServerCall';
 import { getSceneInfo } from '../helpers/UrlHelpers';
+import Navigation from '../helpers/Navigation';
 
 import * as Phaser from 'phaser';
 
@@ -161,11 +161,7 @@ export default class ChallengeAnimalGarden extends Phaser.Scene {
     const plusSign = this.add.image(this.worldSize.x / 2, -50, 'plusSign').setDepth(200);
     plusSign.setInteractive();
     plusSign.on('pointerup', () => {
-      /* Make a new artwork */
-      // open the relevant app
-      const value = '/animalchallenge';
-      push(value);
-      PlayerHistory.push(value);
+      Navigation.openApp('animalchallenge');
     });
   }
 

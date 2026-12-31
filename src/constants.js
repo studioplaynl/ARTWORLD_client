@@ -397,8 +397,8 @@ export const MAX_COUNT_HOME_ELEMENTS_ANIMAL_CHALLENGE_DUPLICATES = 4;
 export const MAX_COUNT_HOME_ELEMENTS_FLOWER_CHALLENGE = 2;
 export const MAX_COUNT_HOME_ELEMENTS_FLOWER_CHALLENGE_DUPLICATES = 4;
 
-export const MINIMAP_SIZE = 100;
-export const MINIMAP_MARGIN = 20;
+export const MINIMAP_SIZE = 116;
+export const MINIMAP_MARGIN = 16;
 
 export const ARTWORLD_IP = '193.187.129.8';
 export const BETAWORLD_IP = '128.140.42.65';
@@ -473,6 +473,20 @@ export const NOTIFICATION_INVITE_RECEIVED = 3;
 
 /** art apps */
 export const ARTWORK_TYPES = ['stopmotion', 'drawing', 'animalchallenge', 'flowerchallenge'];
+
+/** Art apps that actually render inside AppLoader.svelte */
+export const LOADER_APPS = [
+  'house',
+  'avatar',
+  'drawing',
+  'stopmotion',
+  'animalchallenge',
+  'flowerchallenge',
+  'mariosound',
+];
+
+export const DEFAULT_HOME_SPAWN = { x: -1640, y: 800 };
+export const DEFAULT_WORLD_SPAWN = { x: 0, y: 0 };
 
 /** valid apps and some details about them
  *  used for send to
@@ -567,6 +581,10 @@ export function returnAppIconUrl(appName, type) {
 
 export function isValidApp(app) {
   return APPS.some((entry) => entry.app === app);
+}
+
+export function isLoaderApp(app) {
+  return LOADER_APPS.includes(app);
 }
 
 export function returnSameTypeApps(targetApp) {

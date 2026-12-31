@@ -1,14 +1,10 @@
 <script>
   import { onMount } from 'svelte';
-  import { PlayerLocation, PlayerPos, PlayerUpdate } from './game/playerState';
-  // import { Profile } from '../session';
+  import Navigation from './game/helpers/Navigation';
   import { listAllNotifications, convertImage } from '../helpers/nakamaHelpers';
   import {
-    DEFAULT_HOME,
     NOTIFICATION_ARTWORK_LIKE_RECEIVED,
     NOTIFICATION_ARTWORK_RECEIVED,
-    SCENE_INFO,
-    AVATAR_BASE_SIZE,
   } from '../constants';
   import { dlog } from '../helpers/debugLog';
   import ArtworkLoader from './components/ArtworkLoader.svelte';
@@ -38,30 +34,9 @@
     }
   });
 
-  async function goHome(id) {
-    /** We send the player to the left side of the user's home so that the artworks can be seen
-    //  We set the Position after the Location
-    //  when we set the position we force the urlparser to do a replace on the history and url,
-    //  with PlayerUpdate.set({ forceHistoryReplace: false });
-    */
+  function goHome(id) {
     dlog('id: ', id);
-    // this was used to place the user in a certain position in the home
-    // but we want to place the last place it was in the home
-    
-    // const targetScene = SCENE_INFO.find((i) => i.scene === DEFAULT_HOME);
-
-    // const PosX = -(targetScene.sizeX / 2) + (AVATAR_BASE_SIZE * 2);
-
-    PlayerLocation.set({
-      scene: DEFAULT_HOME,
-      house: id,
-    });
-
-    // PlayerUpdate.set({ forceHistoryReplace: false });
-    // PlayerPos.set({
-    //   x: -1500,
-    //   y: 70,
-    // });
+    Navigation.navigateToHome(id);
   }
 </script>
 

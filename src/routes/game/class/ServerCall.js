@@ -39,7 +39,7 @@ import {
 import { dlog } from '../../../helpers/debugLog';
 import AnimalChallenge from './animalChallenge';
 import { myHomeStore, Liked, ModeratorLiked } from '../../../storage';
-import { PlayerLocation, PlayerUpdate, PlayerPos } from '../playerState';
+import Navigation from '../helpers/Navigation';
 
 import * as Phaser from 'phaser';
 
@@ -2209,37 +2209,9 @@ class ServerCall {
   }
 
   static async gotoPlayerHome(element) {
-    // get user account
-    const friendId = element.value.user_id;
-    const friendAccount = await getAccount(friendId);
-    // in the friendAccount.meta:
-    // metadata.Azc
-    const friendHomeLocation = friendAccount.metadata.Azc;
-    // get home object of friend to get pos of that home
-    const friendHome = await getObject('home', friendHomeLocation, friendId);
-
-    PlayerLocation.set({
-      scene: friendHomeLocation,
-    });
-
-    // check if there is posX and posY from the home object
-    if (typeof friendHome.value.posX !== 'undefined' && typeof friendHome.value.posY !== 'undefined') {
-      // place user next to nameplate of home
-      const playerPosX = friendHome.value.posX - 80;
-      const playerPosY = friendHome.value.posY - 100;
-
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: playerPosX,
-        y: playerPosY,
-      });
-    } else {
-      // if there was no posX and y from home object
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: -80,
-        y: -100,
-      });
+    const friendId = element?.value?.user_id;
+    if (friendId) {
+      await Navigation.goToUserHouseExterior(friendId);
     }
   }
 

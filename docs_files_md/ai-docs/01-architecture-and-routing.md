@@ -39,11 +39,11 @@
 
 | Store (File) | Direction & Consumer |
 | :--- | :--- |
-| `PlayerLocation` (`playerState.js`) | `{ scene, house, parent? }` → `SceneSwitcher` (starts/switches Phaser scene & Nakama stream), `UrlHelpers` (updates URL), `UIScene` (clears loader), `App.svelte` (`<title>`). |
-| `PlayerPos` (`playerState.js`) | `{ x, y }` in Artworld coords → `UrlHelpers` (updates `?x=&y=`), `App.svelte` (`<title>`). Written by Phaser player movement and `UrlHelpers.parseQueryString()`. |
-| `PlayerZoom` (`playerState.js`) | Number (`0.3`–`3.0`, default `0.8`, helpers `.in()`, `.out()`, `.pinch()`, `.reset()`) → `UIScene` sets `ManageSession.currentScene.gameCam.zoom` and `ManageSession.currentZoom`; `UrlHelpers` updates `?zoom=`. |
-| `PlayerUpdate` (`playerState.js`) | `{ forceHistoryReplace }` → `UrlHelpers.updateQueryString()` forces `replace` instead of `push` once, then resets to `true`. |
-| `CurrentApp` (`session.js`) | Active app name (`'game'`, `'drawing'`, `'stopmotion'`, etc.) → `AppLoader.svelte` mounts/unmounts art app overlay; `App.svelte` updates `<title>`. Set by `UrlHelpers.parseURL()`. |
+| `PlayerLocation` (`playerState.js`) | `{ scene, house }` (read-only output driven by `Navigation.js`) → `TopBar`, `MiniMap`, `UIScene` (clears loader), `App.svelte` (`<title>`). |
+| `PlayerPos` (`playerState.js`) | `{ x, y }` in Artworld coords (driven by `Navigation.js` / `Move.js` via `syncPositionFromGame`) → `App.svelte` (`<title>`), `MiniMap`, scene spawns. |
+| `PlayerZoom` (`playerState.js`) | Number (`0.3`–`3.0`, default `0.8`, helpers `.in()`, `.out()`, `.pinch()`, `.reset()` sync URL via `replaceState`) → `UIScene` sets `ManageSession.currentScene.gameCam.zoom` and `ManageSession.currentZoom`. |
+| `CanGoBack` (`playerState.js`) | Boolean derived from `window.history.state.awIndex > 0` → `TopBar.svelte` Back button visibility; keeps in-game Back and browser Back identical. |
+| `CurrentApp` (`session.js`) | Active app name (`'game'`, `'drawing'`, `'stopmotion'`, etc., or `null` on `<Router>` pages) → `AppLoader.svelte` mounts/unmounts art app overlay; `App.svelte` updates `<title>`. Driven by `Navigation.js`. |
 | `Profile` (`session.js`) | Persisted in `localStorage` → `UIScene` syncs `ManageSession.userHomeLocation = value.meta.Azc`. |
 | `ShowItemsBar` (`session.js`) | Boolean → toggled from Phaser (`PlayerDefault.js` sets `true`, `Player.js` & `InputHelper.js` set `false`) to show/hide `ItemsBar.svelte`. |
 | `HomeEditBarExpanded` (`session.js`) | Boolean → `UIScene` emits `game.events.emit('toggleHomeElement_Controls', value)`. |
@@ -60,40 +60,30 @@
 | `homeElements_show` | `game.events` | `UIScene.reloadHomeElements()` | *(currently no active listeners)* |
 | `gameEditMode` (`'on'` / `'off'`) | `UIScene` `scene.events` | `DebugFuntions.js` (keyboard toggle) | `UIScene.js` (`gameEditModeSign`, `editElementsScene` → restarts current scene) |
 
-## URL ↔ Store ↔ SceneSwitcher Loop
+## Unidirectional Navigation (`Navigation.js` → Stores → `SceneSwitcher.js`)
 
-### Two Kinds of Hash Routes
-1. **Admin/Auth/Social routes** (`App.svelte` `routes` passed to `svelte-spa-router` `<Router>`):
-   - `/login/:user?/:password?` (public)
-   - `/friends`, `/profile/:user?` (`isLoggedIn`)
-   - `/upload/:user?/:name?`, `/moderator` (`isModerator`, requires `isLoggedIn`)
-   - `/admin`, `/register`, `/printSheet`, `/debug`, `/update/:user?`, `/users` (`isAdmin`, requires `isLoggedIn`)
-   - Rendered as Svelte pages on top of the game; not in `APPS`.
-2. **Game & Art App routes** (`constants.js` `APPS`, handled by `UrlHelpers.parseURL()` + `AppLoader.svelte`):
-   - Valid `APPS`: `game` (`DEFAULT_APP`), `house`, `avatar`, `drawing`, `stopmotion`, `animalchallenge`, `flowerchallenge`, `mariosound`, `achievement`, `likes`, `liked`, `addressbook`.
-   - Empty hash (`/#/`) auto-redirects to `/game?<querystring>`.
-   - Opening an art app is done by navigating to its hash route (e.g., `/#/drawing` for new, `/#/drawing?userId=<uuid>&key=<key>` for existing/preview). `AppLoader.svelte` subscribes to `svelte-spa-router`'s `loc` store (`await tick()` then parses `$querystring`).
+### Three Route Modes (`src/routes/game/helpers/Navigation.js`)
+1. **`game` routes** (`/` or `/game?location=...&[house=...]&x=...&y=...&zoom=...`):
+   - Active Phaser world or `DefaultUserHome`. `CurrentApp = 'game'`, `AppLoader` closed, `<Router>` empty.
+   - Fresh portal entry into a non-home world defaults to `(0, 0)`; fresh entry into `DefaultUserHome` defaults to `(-1640, 800)` (near the galleries). Back/Forward/Reload restores the URL's saved `(x, y)`.
+2. **`app` routes** (`constants.js` `LOADER_APPS`: `house`, `avatar`, `drawing`, `stopmotion`, `animalchallenge`, `flowerchallenge`, `mariosound`):
+   - Opens `AppLoader.svelte` overlay (`/drawing` for new, `/drawing?userId=<uuid>&key=<key>` for existing/preview).
+   - Pauses Phaser (`SceneSwitcher.pauseForApp(appName)`) and switches Nakama stream to `appName`.
+   - Leaving an Art App via Browser Back or `AdminMenu` awaits `AppLoader`'s registered `beforeLeaveApp` hook (auto-saving if `changes > 0`) **before** unmounting the editor.
+3. **`page` routes** (`App.svelte` `<Router>`): `/login/:user?/:password?`, `/friends`, `/profile/:user?`, `/upload/:user?/:name?`, `/moderator`, `/admin`, `/register`, `/printSheet`, `/debug`, `/update/:user?`, `/users`.
+   - Sets `CurrentApp = null` (closing any open art app), pauses Phaser (`SceneSwitcher.pauseForPage()`, leaving the active stream cleanly), and resumes on return to `/game`.
+   - Unknown/ghost hashes redirect via `replace` to the last valid game URL (or `Artworld`).
 
-### Query Parameters & History (`UrlHelpers.js`, `playerState.js`)
-- **Game query params**: `location` (scene key), `house` (owner UUID; only kept when `location === 'DefaultUserHome'`), `x`, `y` (rounded Artworld ints), `zoom`, `parent` (optional parent scene).
-- **Art app query params**: `userId`, `key` (consumed by `AppLoader.svelte`).
-- **Store → URL (`updateQueryString`)**: Subscribed at module load to `PlayerPos`, `PlayerZoom`, `PlayerLocation`. Uses `push` + `PlayerHistory.push()` only when `location` or `house` changed; uses `replace` + `PlayerHistory.replace()` for `x`/`y`/`zoom` updates. Setting `PlayerUpdate.set({ forceHistoryReplace: false })` forces the next URL write to `replace` and resets the flag to `true`.
-- **URL → Store (`parseURL`, `parseQueryString`)**: Subscribed at module load to `svelte-spa-router`'s `location` and `querystring` stores. Rehydrates `CurrentApp`, `PlayerLocation`, `PlayerPos`, and `PlayerZoom` on direct load, refresh, or browser back/forward.
-- **`PlayerHistory`** (`playerState.js`): Custom array store tracking visited paths (`push`, `replace`, `pop`, `previous`, `getAt`). `AppLoader.closeApp()` pops both `svelte-spa-router` (`pop()`) and `PlayerHistory.pop()` when length > 1, else pushes `/game?location=Artworld`.
+### Single History Stack (`window.history` + `awIndex`)
+- **Locations/apps/pages push; movement/zoom replace**: `navigateToWorld()`, `navigateToHome()`, `openApp()`, and `goToPage()` push 1 entry (or replace if already on the same location). `syncPositionFromGame()` and `syncZoomFromGame()` update the URL via `history.replaceState` directly—never pushing history entries and never re-entering route resolution.
+- **In-game Back === Browser Back**: Every history entry is stamped with `history.state.awIndex` (`0` at boot/post-login, incremented on push, preserved on replace). `CanGoBack` is `awIndex > 0`, and `TopBar` Back calls `Navigation.goBack()` (`window.history.back()`).
+- **Pure helpers (`UrlHelpers.js`)**: Exports `getSceneInfo`, `getAllScenes`, `findParentScenes`, `checkIfSceneIsAllowed`, `resolveCanonicalSceneName`, `checkIfLocationLooksLikeAHouse`, and `returnPartsOfArtUrl` with zero side effects.
 
-### The 3 Scene/App Transitions (`SceneSwitcher.js`)
-`SceneSwitcher` is a singleton that subscribes to `PlayerLocation` in its constructor and manages both Phaser scene lifecycles and Nakama stream switching (`switchStream` → `socket.rpc('leave', oldStream)` → destroys `ManageSession.allConnectedUsers` → `ManageSession.getStreamUsers('join', newStream)`):
-
-1. **Scene → Scene** (`doSwitchScene()`):
-   - Triggered by `PlayerLocation` change. Guards with `this.isTransitioning`, `this.lastTransition` dedupe, `targetScene === 'logout'`, and same-scene checks (allows `DefaultUserHome` → `DefaultUserHome` if `targetHouse !== scene.location`).
-   - Calls `setLoader(true)`, clears `ShowHomeEditBar` when leaving homes, calls `scene.scene.start(targetScene, { user_id: targetHouse })` (which stops the previous scene), then `switchStream(scene, targetScene)`.
-   - Stream key is `scene.location` (house UUID) when leaving `DefaultUserHome` and `targetHouse` when entering `DefaultUserHome`; otherwise the scene key.
-2. **Scene → App** (`pauseSceneStartApp(scene, app)`):
-   - Triggered by `UrlHelpers.parseURL()` when navigating to a valid non-`game` app.
-   - Stores `this.pausedSceneKey` & `this.pausedScene`, calls `scene.game.loop.sleep()`, `scene.physics.pause()`, `scene.scene.pause()`, then `switchStream(scene, app)`.
-3. **App → Scene** (`startSceneCloseApp(app)`):
-   - Triggered by `UrlHelpers.parseURL()` when navigating back to `/game` from another app.
-   - Resolves `this.pausedScene || ManageSession.currentScene`, calls `game.loop.wake()`, `scene.resume()` (or `scene.restart()` if not paused), `physics.resume()`, `input.enabled = true`, then `switchStream(app, sceneToResume)`, and clears paused refs.
+### Serialized Scene & Stream Transitions (`SceneSwitcher.js`)
+`SceneSwitcher` is a singleton driven explicitly by `Navigation.js` through a serialized promise queue (no store subscriptions):
+1. **`enterGame({ scene, house })`**: Resumes the paused scene if returning to the same `{ scene, house }`, or starts the target scene (clearing `ShowHomeEditBar` when leaving homes) and switches Nakama stream from `activeStreamKey` → `house || scene`.
+2. **`pauseForApp(appName)`**: Sleeps the Phaser loop, pauses physics & scene (if not already paused), and switches Nakama stream from `activeStreamKey` → `appName` (supports both `Game → App` and `App A → App B`).
+3. **`pauseForPage()`**: Pauses Phaser and leaves `activeStreamKey` cleanly (`activeStreamKey = null`).
 
 ## Coordinate System Conversion (`CoordinatesTranslator.js`)
 

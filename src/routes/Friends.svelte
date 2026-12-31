@@ -1,14 +1,11 @@
 <script>
-  import { PlayerPos, PlayerLocation, PlayerUpdate } from './game/playerState';
+  import Navigation from './game/helpers/Navigation';
   import FriendAction from './components/friendaction.svelte';
   import ArtworkLoader from './components/ArtworkLoader.svelte';
   import {
     ListFriends,
-    // addFriend,
     setLoader,
     convertImage,
-    getAccount,
-    getObject,
   } from '../helpers/nakamaHelpers';
 
   import { dlog } from '../helpers/debugLog';
@@ -61,36 +58,8 @@
   load();
 
   async function goTo(friend) {
-    // get user account
-    const friendAccount = await getAccount(friend.user.id);
-    // in the friendAccount.meta:
-    // metadata.Azc
-    const friendHomeLocation = friendAccount.metadata.Azc;
-    // get home object of friend to get pos of that home
-    const friendHome = await getObject('home', friendHomeLocation, friend.user.id);
-
-    PlayerLocation.set({
-      scene: friendHomeLocation,
-    });
-
-    // check if there is posX and posY from the home object
-    if (typeof friendHome.value.posX !== 'undefined' && typeof friendHome.value.posY !== 'undefined') {
-      // place user next to nameplate of home
-      const playerPosX = friendHome.value.posX - 80;
-      const playerPosY = friendHome.value.posY - 100;
-
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: playerPosX,
-        y: playerPosY,
-      });
-    } else {
-      // if there was no posX and y from home object
-      PlayerUpdate.set({ forceHistoryReplace: false });
-      PlayerPos.set({
-        x: -80,
-        y: -100,
-      });
+    if (friend?.user?.id) {
+      await Navigation.goToUserHouseExterior(friend.user.id);
     }
   }
 </script>

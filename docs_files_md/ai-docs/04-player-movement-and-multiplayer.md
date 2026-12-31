@@ -69,13 +69,15 @@ Scenes enable movement by calling `handlePlayerMovement(scene)` (`src/routes/gam
 - `gameConfig.js` selects `Phaser.Scale.FIT` for mobile/tablet and `Phaser.Scale.RESIZE` for desktop (`autoCenter: Phaser.Scale.CENTER_BOTH`, `fullscreenTarget: 'phaserId'`).
 - `UIScene.create()` calls `this.scale.setGameSize(cssWidth, cssHeight)` using `getScreenDimensions()` and subscribes to `isFullscreen` (`src/storage.js`), re-applying `setGameSize` after a timeout (`300` ms entering fullscreen, `700` ms exiting) so mobile/tablet canvases resize cleanly.
 
-### Minimap Status (`UIScene.js`)
-- **Currently disabled**: `UIScene.create()` calls `this.createMinimap()`, but its body has `// this.checkAndCreateMinimap();` commented out.
-- The hooks that would keep it in sync are also commented out in `UIScene.js`:
-  - `PlayerLocation.subscribe` → `// this.createMinimap();`
-  - `PlayerZoom.subscribe` → `// this.updateMinimapFrame();`
-  - `PlayerPos.subscribe` → entire block (`updatePlayerDotPosition` + `updateMinimapFrame`).
-- All implementation methods (`checkAndCreateMinimap`, `removeOldMinimap`, `cleanupMinimapObjects`, `positionMinimap`, `updatePlayerDotPosition`, `updateMinimapFrame`) and `miniMapDimensions`/`miniMapPosition` store updates (`MINIMAP_SIZE = 100`, `MINIMAP_MARGIN = 20`) remain in `UIScene.js` if re-enabled.
+### Minimap (`MiniMap.svelte`, `minimapConfig.js`, `UIScene.js`, `Move.js`)
+- **Svelte HUD implementation**: Rendered in `src/routes/components/MiniMap.svelte` (fixed top-right at `MINIMAP_MARGIN = 16`, `MINIMAP_SIZE = 116` max side on desktop / `96` on narrow screens, aspect-ratio scaled from `SCENE_INFO`).
+- **World visuals (`src/routes/game/minimapConfig.js` + `minimapManifest.json`)**:
+  - 24 illustrated worlds use `256×256` progressive JPEG thumbnails in `/assets/minimaps/<Scene>.jpg` auto-discovered and built incrementally by `scripts/generateMinimapThumbnails.py` (hooked into `npm run dev` and `npm run build*`, generating `src/routes/game/minimapManifest.json`): 14 tiled worlds (column-major stitched) and 10 gradient+sprite worlds (vertical gradient + composited sprites, `UnderwaterWorld` sky band, `RobotWorld` splines, and return portals). Only missing or stale thumbnails are rebuilt unless `--force` is passed.
+  - Resolves scene keys case-insensitively with redirect stub aliases (`WolkenWereld` → `CloudWorld`, `FlamingoWereld` → `FlamengoWereld`). Falls back to matching CSS `linear-gradient` (if an image fails to load) or a purple-dot CSS grid for the 8 dotted worlds (`DefaultUserHome`, shape worlds, challenges).
+- **Live player dot, viewport rect & landmark markers**: `UIScene.update()` (guarded by `scene.sys?.isActive()`) throttles updates (`> 15` world px delta or scene/house change) to the display-only `LivePlayerPos` store (`src/routes/game/playerState.js`, also synced from `PlayerPos`) and scans scene landmarks every `≥ 800ms` into `MinimapMarkers` (portals, user houses, and `DefaultUserHome` artworks; merged with static `Artworld` portal markers from `getStaticMinimapMarkers`). `MiniMap.svelte` renders a pulsating red dot, a red camera viewport box (`viewport / $PlayerZoom`, clipped via `overflow: hidden`), and `pointer-events: none` marker dots inside a borderless `.minimap-surface`.
+- **Click-to-move**: Clicking/tapping anywhere inside `.minimap-surface` calls `Move.moveToNormalizedPoint(u, v)` (handling both `pointerdown` and synthetic `click` with a 400ms dedup window). Resets drag flags, kills active player tweens, snaps when `distance < 5`, clamps inside `[AVATAR_BASE_SIZE, worldSize - AVATAR_BASE_SIZE]` (without camera shake), caps tween distance at `3000` (`duration = Math.max(120, distance * 0.5)`), broadcasts `'moveTo'`, and commits `PlayerPos` on arrival.
+- **Route & HUD stability**: `UrlHelpers.parseQueryString()` and `updateQueryString()` ignore non-game routes (so opening/closing `#/drawing` preserves `PlayerZoom` and never pollutes app URLs). `SceneSwitcher` no longer sets an un-cleared `scene.isTransitioning = true` flag. `AdminMenu.svelte` desktop `<nav>` sets `pointer-events: none` so it never intercepts clicks on the minimap or zoom buttons.
+- **Zoom controls**: `-`, `reset`, and `+` zoom buttons sit directly below the minimap in `MiniMap.svelte` on all devices. Old Phaser secondary camera minimap methods (`minimapCamera`) and `miniMapDimensions`/`miniMapPosition` stores were removed.
 
 ---
 

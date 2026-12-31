@@ -9,11 +9,10 @@
    *  in the items bar
    */
   
-  import { push } from 'svelte-spa-router';
   import { onMount } from 'svelte';
   import ArtListView from './ArtListView.svelte';
   import { returnAppIconUrl } from '../../constants';
-  import { PlayerHistory } from '../game/playerState';
+  import Navigation from '../game/helpers/Navigation';
   import { useFilteredArtworksStore } from '../../storage';
 
   // local props
@@ -49,10 +48,7 @@
   
   /* Make a new artwork */
   function addNew() {
-    // open the relevant app
-    const value = `/${appName}`;
-    push(value);
-    PlayerHistory.push(value);
+    Navigation.openApp(appName);
   }
 </script>
 

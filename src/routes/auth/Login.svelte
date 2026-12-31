@@ -2,7 +2,7 @@
   import { _ } from 'svelte-i18n';
   import { onMount } from 'svelte';
   import { writable } from 'svelte/store';
-  import { push, querystring } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { Session } from '../../session';
   import { login, checkLoginExpired } from '../../helpers/nakamaHelpers';
   import QRscanner from './QRScanner.svelte';
@@ -29,16 +29,20 @@
     password = params.password || 'somesupersecretpassword';
     if ($Session?.token && checkLoginExpired() !== true) {
       // Note: should a previous position of the user be available in Profile.meta,
-      // they will be redirected there after the push below
-      push(`/game?${$querystring}`);
+      // they will be redirected there after completeLogin()
+      Navigation.completeLogin();
     }
   });
   
   async function onSubmit() {
-    login(email, password).catch(() => {
-      email = params.user || 'user1@vrolijkheid.nl';
-      password = params.password || 'somesupersecretpassword';
-    });
+    login(email, password)
+      .then(() => {
+        Navigation.completeLogin();
+      })
+      .catch(() => {
+        email = params.user || 'user1@vrolijkheid.nl';
+        password = params.password || 'somesupersecretpassword';
+      });
   }
 
   function togglePasswordVisibility() {

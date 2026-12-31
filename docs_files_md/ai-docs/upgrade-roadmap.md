@@ -106,8 +106,7 @@ When/if revisited:
 
 ---
 
-## Bonus: Rebuilding the Top-Right Minimap Cleanly
+## Recently Completed
 
-`src/routes/game/scenes/UIScene.js` has a commented-out secondary Phaser camera minimap (`cameras.add`/`remove`), which easily breaks across 41 differently-sized worlds, dynamic zoom, and mobile `Scale.FIT` vs desktop `Scale.RESIZE`.
-
-Instead, build a **~80-line Svelte HUD component** in `src/routes/components/` subscribing to `$PlayerPos` + `$PlayerLocation`, reading world bounds and portal positions from `src/constants.js` (`SCENE_INFO`), and rendering a `120×120` SVG/div with a player dot and portal dots. Zero WebGL cost and immune to Phaser camera quirks.
+- **Unidirectional Navigation Facade & Scene-Switching Revamp**: Replaced circular URL ↔ Store ↔ `PlayerHistory` subscriptions with `src/routes/game/helpers/Navigation.js`, `CanGoBack` (`history.state.awIndex`), and a serialized `SceneSwitcher.js`. Fixed user-home back-button double-entry bug, aligned in-game Back with Browser Back/Forward, added Browser Back auto-save for Art Apps, paused Phaser on `<Router>` pages, and centralized house-exterior teleports.
+- **Top-Right Svelte Minimap (`MiniMap.svelte`)**: Replaced the disabled secondary Phaser camera minimap in `UIScene.js` with a Svelte HUD overlay (`src/routes/components/MiniMap.svelte`, `src/routes/game/minimapConfig.js`, `scripts/generateMinimapThumbnails.py`) featuring stitched world thumbnails, red viewport rectangle, pulsating red player dot (`LivePlayerPos`), click-to-move (`Move.moveToNormalizedPoint`), and always-visible zoom controls underneath.

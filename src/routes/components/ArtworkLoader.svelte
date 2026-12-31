@@ -15,7 +15,7 @@
  *  It is used in the frieds, liked, profile page
  */
   import { onMount, onDestroy, createEventDispatcher } from 'svelte';
-  import { push } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { STOPMOTION_FPS } from '../../constants';
   import { homeElement_Selected } from '../../storage';
   import { writable } from 'svelte/store';
@@ -173,9 +173,10 @@
 
     if (row.value) {
       // case: from self
-      push(
-        `/${row.collection}?userId=${row.user_id}&key=${row.key}`,
-      );
+      Navigation.openApp(row.collection, {
+        userId: row.user_id,
+        key: row.key,
+      });
     } else if (row.key) {
       artClickable = false;
       //case: art from others, open in drawing but without editing

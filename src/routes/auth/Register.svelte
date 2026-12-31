@@ -2,7 +2,7 @@
   // import QrCode from 'svelte-qrcode';
   import QRCode from 'qrcode';
   import { _ } from 'svelte-i18n';
-  import { push } from 'svelte-spa-router';
+  import Navigation from '../game/helpers/Navigation';
   import { onMount, onDestroy } from 'svelte';
   import { Session } from '../../session';
   // import { client } from '../../nakama.svelte';
@@ -368,7 +368,7 @@
   <button
     class="app-close"
     on:click="{() => {
-      push('/admin');
+      Navigation.closePage({ fallback: '/admin' });
     }}"
     aria-label="Close"
   >
