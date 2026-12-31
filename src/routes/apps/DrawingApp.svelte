@@ -1,5 +1,6 @@
 <script>
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { paintLayout } from './paintLayout';
+  import { createEventDispatcher, onMount, tick } from 'svelte';
   import { get, writable } from 'svelte/store';
   import { fabric } from 'fabric-with-erasing';
   import { setLoader } from '../../helpers/nakamaHelpers';
@@ -70,7 +71,7 @@
 
   // Add this near the top of your script section
   let canvasContainer;
-  let canvasScaleRatio;
+
 
   // Add this function to handle mouse movement
   function handleMouseMove(evt) {
@@ -184,60 +185,18 @@
   const dispatch = createEventDispatcher();
 
   // Window size, canvas size
-  let innerHeight;
-  let innerWidth;
-  let canvasHeight;
-  let scaleRatio;
-
-  $: windowRatio = innerWidth / innerHeight;
-  $: canvasSize = innerWidth > innerHeight ? innerHeight : innerWidth;
-
-  $: controlsHeight = innerWidth > 600 ? `${canvasHeight}px` : 'auto';
-  $: controlsWidth = innerWidth <= 600 ? `${canvasHeight}px` : 'auto';
-
-  $: {
-    // Respond to changes in window size
-    if (innerWidth && innerHeight) {
-      let canvasEdge = 16; // Reduced edge spacing
-
-      // Calculate available space considering orientation
-      if (window.matchMedia("(orientation: landscape)").matches) {
-        // In landscape, use height as the limiting factor
-        canvasHeight = Math.min(innerHeight * 0.95, innerWidth * 0.7);
-      } else {
-        // In portrait, use width as the limiting factor
-        canvasHeight = innerWidth * 0.95 - canvasEdge;
-      }
-
-      // Set canvas dimensions
-      drawingCanvas.setWidth(canvasHeight);
-      drawingCanvas.setHeight(canvasHeight);
-
-      antiFlickerCanvas.setWidth(canvasHeight);
-      antiFlickerCanvas.setHeight(canvasHeight);
-
-      antiFlickerCanvasRef = document.getElementById('antiFlickerCanvas');
-      // @ts-ignore
-      antiFlickerCanvasContext = antiFlickerCanvasRef.getContext('2d');
-
-      cursorCanvas.setWidth(canvasHeight);
-      cursorCanvas.setHeight(canvasHeight); // keep the cursorCanvas square
-
-      // for correct and adapted scaling of the preexisting artworks
-      scaleRatio = Math.min(
-        (drawingCanvas.width * frames) / baseSize,
-        drawingCanvas.height / baseSize,
-      );
-      cursorCanvas.setZoom(scaleRatio);
-      drawingCanvas.setZoom(scaleRatio);
-      antiFlickerCanvas.setZoom(scaleRatio);
-
-      // hoverCanvas.width = canvasHeight;
-      // hoverCanvas.height = canvasHeight;
-      // hoverCanvas.style.top = `${drawingCanvasEl.offsetTop}px`;
-      // hoverCanvas.style.left = `${drawingCanvasEl.offsetLeft}px`;
+  let workspaceWidth = window.innerWidth - 20;
+  let workspaceHeight = window.innerHeight - 56;
+  $: layout = paintLayout(workspaceWidth, workspaceHeight, stopMotion);
+  $: canvasHeight = layout.size;
+  $: if (drawingCanvas && cursorCanvas && antiFlickerCanvas && canvasHeight) {
+    for (const layer of [drawingCanvas, cursorCanvas, antiFlickerCanvas]) {
+      layer.setDimensions({ width: canvasHeight, height: canvasHeight });
+      layer.setZoom(canvasHeight / baseSize);
     }
+    antiFlickerCanvasContext = antiFlickerCanvasEl.getContext('2d');
   }
+  $: if (layout && drawingCanvas) tick().then(() => drawingCanvas.calcOffset());
 
   // DOM ELements etc
   let drawingCanvasEl;
@@ -245,7 +204,7 @@
   // let noGlitchCanvasEl;
   let antiFlickerCanvas;
   let antiFlickerCanvasEl;
-  let antiFlickerCanvasRef;
+
   let antiFlickerCanvasContext;
   let saveCanvas;
   let cursorCanvasEl;
@@ -257,7 +216,7 @@
   let prevLineWidth = lineWidth;
   let drawingColor = hex;
   let currentTab = 'draw';
-  let showOptionbox = true;
+
 
   // declaring the variable to be available globally, onMount assinging a function to it
   let applyBrush;
@@ -425,7 +384,7 @@
 
         // Get window dimensions
         const windowWidth = window.innerWidth;
-        const windowHeight = window.innerHeight;
+
 
         // Calculate icon dimensions (approximate)
         const iconWidth = 150; // Total width of confirmation panel
@@ -799,35 +758,14 @@
       array.pop();
       return array;
     });
-    // put last index of drawingCanvasUndoArray in the drawingCanvas
-    const frame = $drawingCanvasUndoArray[$drawingCanvasUndoArray.length - 1];
-
-    fabric.Image.fromURL(frame, (img) => {
-      drawingCanvas.add(
-        img.set(
-          {
-            left: 0,
-            top: 0,
-            height: baseSize,
-            width: baseSize,
-          },
-          {
-            crossOrigin: 'anonymous',
-          },
-        ),
-      );
-    });
-
-    // update the framesArray
-    // put the copyFrame in the framesArray
-    framesArray[currentFrame - 1] = frame;
-
+    framesArray[currentFrame - 1] = $drawingCanvasUndoArray.at(-1) ?? getEmptyFrameData();
+    getImageFromFramesArray(currentFrame);
     changes--;
   }
 
   // Go back to previous reverted state
   function redoDrawingCanvas() {
-    if (drawingCanvasRedoArray.length === 0) return;
+    if ($drawingCanvasRedoArray.length === 0) return;
 
     drawingCanvas.clear();
     // Add current index of drawingCanvasRedoArray to drawingCanvasUndoArray
@@ -842,23 +780,8 @@
       array.pop();
       return array;
     });
-    // put last index of drawingCanvasUndoArray in the drawingCanvas
-    const frame = $drawingCanvasUndoArray[$drawingCanvasUndoArray.length - 1];
-    fabric.Image.fromURL(frame, (img) => {
-      drawingCanvas.add(
-        img.set(
-          {
-            left: 0,
-            top: 0,
-            height: baseSize,
-            width: baseSize,
-          },
-          {
-            crossOrigin: 'anonymous',
-          },
-        ),
-      );
-    });
+    framesArray[currentFrame - 1] = copyFrame;
+    getImageFromFramesArray(currentFrame);
     changes++;
   }
   /// / going from framesArray to drawingCanvas FUNCTIONS ///////////////////////////////////////////
@@ -1066,17 +989,7 @@
   }
 
   function switchMode(mode) {
-    if (currentTab === mode) {
-      if (!showOptionbox) {
-        showOptionbox = true;
-      } else {
-        showOptionbox = false;
-        currentTab = null;
-      }
-    } else {
-      currentTab = mode;
-    }
-
+    currentTab = mode;
     switch (mode) {
       case 'draw':
         drawingCanvas.isDrawingMode = true;
@@ -1177,12 +1090,13 @@
 </script>
 
 <svelte:window
-  bind:innerHeight="{innerHeight}"
-  bind:innerWidth="{innerWidth}"
   on:keydown="{handleKeydown}"
 />
 
-  <div class="drawing-app-main-container">
+  <div class="drawing-app-main-container {layout.mode}"
+    bind:clientWidth={workspaceWidth} bind:clientHeight={workspaceHeight}
+    style="--gap:{layout.gap}px; --rail:{layout.rail}px; --frame:{layout.frame}px;
+      --paper:{canvasHeight}px; --tw:{layout.toolsWidth}px; --th:{layout.toolsHeight}px">
     <div class="canvas-with-controls-container">
       <div
         class="canvas-frame-container"
@@ -1198,7 +1112,7 @@
         {/if}
 
         <div
-          class="canvas-box"
+          class="canvas-box" role="application" aria-label="Drawing canvas"
           bind:this={canvasContainer}
           on:mousemove={handleMouseMove}
           on:mouseleave={handleMouseLeave}
@@ -1229,46 +1143,26 @@
       {#if framesArray.length >= 0 && stopMotion}
         <div
           class="stopmotion-controls"
-          style=" height: {controlsHeight};
-                width: {controlsWidth};"
         >
           <slot name="stopmotion" />
         </div>
       {/if}
     </div>
-    {#if enableEditor}
-      <div class="tools-container">
+    <div class="tools-container" inert={!enableEditor}>
           <div class="tools-content">
             {#if currentTab === 'draw'}
                 <div class="brush-options-container">
-                  <img
-                    on:click="{() => applyBrush('Pencil')}"
-                    class="icon"
-                    class:selected="{selectedBrush === 'Pencil'}"
-                    src="assets/svg/drawing_pencil2.svg"
-                    alt="Draw with pencil"
-                  />
-                  <img
-                    on:click="{() => applyBrush('Circle')}"
-                    class="icon"
-                    class:selected="{selectedBrush === 'Circle'}"
-                    src="assets/svg/drawing_circle2.svg"
-                    alt="Paint dots"
-                  />
-                  <img
-                    on:click="{() => applyBrush('Spray')}"
-                    class="icon"
-                    class:selected="{selectedBrush === 'Spray'}"
-                    src="assets/svg/drawing_spray.svg"
-                    alt="Paint with spraycan"
-                  />
-                  <img
-                    on:click="{() => applyBrush('Pattern')}"
-                    class="icon"
-                    class:selected="{selectedBrush === 'Pattern'}"
-                    src="assets/svg/drawing_pattern.svg"
-                    alt="Use pattern"
-                  />
+                  {#each [
+                    ['Pencil', 'pencil2', 'Draw with pencil'],
+                    ['Circle', 'circle2', 'Paint dots'],
+                    ['Spray', 'spray', 'Paint with spraycan'],
+                    ['Pattern', 'pattern', 'Use pattern']
+                  ] as [brush, icon, label]}
+                    <button class="icon" class:selected={selectedBrush === brush}
+                      aria-pressed={selectedBrush === brush} on:click={() => applyBrush(brush)}>
+                      <img src="assets/svg/drawing_{icon}.svg" alt={label} />
+                    </button>
+                  {/each}
                 </div>
 
                 <div class="range-selector-container" style="--selected-color: {drawingColor}">
@@ -1282,32 +1176,6 @@
                   <div class="circle-box-big" style="border-color: {drawingColor}"></div>
                 </div>
 
-                <div class="color-selection">
-                  <div class="eyedropper-container">
-                    {#if eyeDropper}
-                      <img 
-                        class="eyedropper-active-indicator" 
-                        src="assets/svg/eyeDropper.svg" 
-                        alt="eyeDropper active"
-                      />
-                    {/if}
-                    <button on:click="{() => toggleEyedropperState() }">
-                      <img 
-                        id="eyeDropper" 
-                        alt="eyeDropper" 
-                        src="assets/svg/eyeDropper.svg" 
-                      />
-                    </button>
-                  </div>
-
-                  <ColorPicker 
-                    bind:color={drawingColor}
-                    on:colorChange={({detail}) => {
-                      drawingColor = detail.color;
-                      hex = detail.color;
-                    }}
-                  />
-                </div>
             {:else if currentTab === 'erase'}
                 <div class="range-selector-container">
                   <div class="circle-box-small"></div>
@@ -1325,77 +1193,65 @@
             <!-- {:else if currentTab === 'select'} -->
 
             {:else if currentTab === 'save'}
-                <label for="title">displayName</label>
-                <input type="text" bind:value="{displayName}" />
-                <div class="icon-group">
-                  <br>
-                <img
-                  on:click="{downloadImage}"
-                  class="iconImage"
-                  id="pointer-cursor"
-                  src="{stopMotion ? 'assets/svg/icon/3strip_straight.svg' : 'assets/svg/icon/single_frame.svg' }"
-                  alt="Download Artwork"
-                />
-                <img
-                  on:click="{downloadImage}"
-                  class="icon"
-                  src="assets/SHB/svg/AW-icon-save.svg"
-                  alt="Download Artwork"
-                />
-                </div>
-                <div class="icon-group">
-                  <!-- only show flipbook download if stopMotion -->
+                <div class="downloads">
+                  <input type="text" aria-label="Artwork name" bind:value={displayName} />
+                  <button class="icon-group" on:click={downloadImage}>
+                    <img class="iconImage" alt="Download artwork"
+                      src={stopMotion ? 'assets/svg/icon/3strip_straight.svg' : 'assets/svg/icon/single_frame.svg'} />
+                    <img class="icon" src="assets/SHB/svg/AW-icon-save.svg" alt="" />
+                  </button>
                   {#if stopMotion}
-                    <br>
-                    <img
-                      on:click="{downloadFlipbook}"
-                      class="iconImage"
-                      id="pointer-cursor"
-                      src="assets/svg/icon/3stack_straight.svg"
-                      alt="Download Flipbook"
-                    />
-                    <img
-                      on:click="{downloadFlipbook}"
-                      class="icon"
-                      src="assets/SHB/svg/AW-icon-save.svg"
-                      alt="Download Flipbook"
-                    />
+                    <button class="icon-group" on:click={downloadFlipbook}>
+                      <img class="iconImage" src="assets/svg/icon/3stack_straight.svg" alt="Download flipbook" />
+                      <img class="icon" src="assets/SHB/svg/AW-icon-save.svg" alt="" />
+                    </button>
                   {/if}
                 </div>
             {/if}
           </div>
+          <div class="color-selection">
+            <div class="eyedropper-container">
+              {#if eyeDropper}
+                <img
+                  class="eyedropper-active-indicator"
+                  src="assets/svg/eyeDropper.svg"
+                  alt="eyeDropper active"
+                />
+              {/if}
+              <button on:click="{() => toggleEyedropperState() }">
+                <img
+                  id="eyeDropper"
+                  alt="eyeDropper"
+                  src="assets/svg/eyeDropper.svg"
+                />
+              </button>
+            </div>
 
+            <ColorPicker
+              bind:color={drawingColor}
+              on:colorChange={({detail}) => {
+                drawingColor = detail.color;
+                hex = detail.color;
+              }}
+            />
+          </div>
           <div class="tools-navbar">
-            <!-- <button on:click="{undoState}" disabled="{$pastStates.length < 1}">
-              <img
-                class="icon"
-                src="assets/SHB/svg/AW-icon-rotate-CCW.svg"
-                alt="Undo"
-              />
-            </button>
             <button
-              on:click="{redoState}"
-              disabled="{$futureStates.length === 0}"
-            >
-              <img
-                class="icon"
-                src="assets/SHB/svg/AW-icon-rotate-CW.svg"
-                alt="Redo"
-              />
-            </button> -->
-            <button
+              aria-label="Undo"
               on:click="{undoDrawingCanvas}"
               disabled="{$drawingCanvasUndoArray.length < 1}"
               style="background-image: url('assets/SHB/svg/AW-icon-rotate-CCW.svg');"
             >
             </button>
             <button
+              aria-label="Redo"
               on:click="{redoDrawingCanvas}"
               disabled="{$drawingCanvasRedoArray.length < 1}"
               style="background-image: url('assets/SHB/svg/AW-icon-rotate-CW.svg');"
             >
             </button>
             <button
+              aria-label="Draw"
               id="drawing-mode"
               on:click="{() => {
                 switchMode('draw');
@@ -1409,6 +1265,7 @@
             <!-- bind:this="{eraseModeEl}" -->
             <button
               on:click="{() => switchMode('erase')}"
+              aria-label="Erase"
               id="erase-mode"
               class:currentSelected="{currentTab === 'erase'}"
               style="background-image: url('assets/SHB/svg/AW-icon-erase.svg');"
@@ -1416,6 +1273,7 @@
             </button>
 
             <button
+              aria-label="Download"
               class:currentSelected="{currentTab === 'save'}"
               on:click="{() => {
                 switchMode('save');
@@ -1425,7 +1283,6 @@
             </button>
           </div>
       </div>
-    {/if}
   </div>
 
   {#if showConfirmIcons}
@@ -1573,11 +1430,29 @@
   }
 
   .drawing-app-main-container {
+    position: absolute;
+    inset: calc(46px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right))
+      calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
     display: flex;
-    height: 100vh;
-    width: 100vw;
-    background-color: rgb(115, 0, 237, 0.15);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--gap);
   }
+  .drawing-app-main-container::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: #eee3ff;
+    pointer-events: none;
+  }
+  .canvas-with-controls-container {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--gap);
+  }
+  .side { flex-direction: row-reverse; }
 
   .cursor-canvas {
     pointer-events: none !important;
@@ -1593,31 +1468,83 @@
   }
 
   .tools-container {
-    display: flex;
-    background-color: #e0c1ff;
-  }
-
-  .tools-content {
-    border-right: 2px solid #7300ed;
-    background-color: white;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    flex-wrap: wrap;
-    z-index: 20;
-    max-width: 280px;
-    min-width: 160px;
-  }
-
-  .tools-navbar {
     position: relative;
+    width: var(--tw);
+    height: var(--th);
+    --button: min(52px, (var(--tw) - 64px) / 5, var(--th) / 5);
+    padding: 10px;
+    background: #f1f1f3;
+    border-radius: 24px;
+    box-shadow: 0 3px #ceccd5, 0 8px 20px #38027a12;
+    display: grid;
+    grid-template: "nav nav" auto "options colour" 1fr / 44% 56%;
+    gap: 8px 0;
+  }
+  .side .tools-container {
+    grid-template: "nav" auto "options" auto "colour" 1fr / 100%;
+    --button: min(52px, (var(--tw) - 64px) / 5, var(--th) / 7);
+  }
+  .split .tools-container {
+    grid-template: "nav colour" auto "options colour" 1fr / 55% 45%;
+    --button: min(52px, var(--th) / 4.5);
+  }
+  .tools-navbar, .brush-options-container {
     display: flex;
-    z-index: 10;
+    justify-content: space-evenly;
+    align-items: center;
+  }
+  .tools-navbar {
+    grid-area: nav;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #c6c3ce;
+  }
+  .tools-content {
+    grid-area: options;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+  .tools-content .range-selector-container { margin: 3px 0; max-width: 280px; }
+  .tools-content input { min-width: 0; }
+  .downloads { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; }
+  .downloads input { width:100%; max-width:220px; user-select:text; }
+  .icon-group { display:flex; align-items:center; }
+  .icon-group .iconImage { min-width:0; width:32px; height:32px; }
+  .stack .icon-group .icon { display:none; }
+  .brush-options-container img { width:100%; height:100%; }
+  .stack .brush-options-container {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 14px;
+  }
+  .stack .brush-options-container .icon {
+    width: min(38px, (var(--th) - var(--button) - 102px) / 2);
+  }
+
+  /* Keep the tap area larger than the visible brush on portrait phones. */
+  @media (min-height: 491px) {
+    .stack .brush-options-container .icon { position: relative; }
+    .stack .brush-options-container .icon::after {
+      content: '';
+      position: absolute;
+      inset: -4px;
+    }
+  }
+
+  @media (max-height: 490px) {
+    .stack .brush-options-container {
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+    .stack .brush-options-container .icon { width: min(32px, 100%); }
   }
 
   .icon,
   .tools-navbar button {
-    width: clamp(24px, 4vh, 50px);
+    max-width: none;
+    width: var(--button, 40px);
     height: auto;
     aspect-ratio: 1;
     padding: 2px;
@@ -1645,15 +1572,15 @@
     flex: 1 1 auto;
   }
 
-  #pointer-cursor {
-    cursor: pointer;
-  }
+
 
   .color-selection {
+    grid-area: colour;
     display: flex;
-    justify-content: flex-start;
-    width: 100%;
-    max-height: 60%;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    container-type: size;
   }
 
   .eyedropper-container {
@@ -1715,17 +1642,12 @@
   }
 
   .stopmotion-controls {
-    position: relative;
-    background-color: #e0c1ff;
-    overflow: hidden;
-    padding: 0;
-    box-shadow: 2px 2px 0px #7300ed;
-    width: fit-content;
-    height: fit-content;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin: 0;
+    width: var(--rail);
+    max-height: var(--paper);
+    background: #e0c1ff;
+    border-radius: 22px;
+    box-shadow: 0 3px #c195f9;
+    padding: 6px 0;
   }
 
   button {
@@ -1748,7 +1670,7 @@
 
   .brush-options-container {
     width: 100%;
-    padding: 8px;
+    padding: 0;
   }
 
   .color-preview {
@@ -1771,215 +1693,4 @@
       flex-shrink: 0; /* Prevent the container from being squeezed */
     }
     
-  @media screen and (orientation: landscape) {
-    .drawing-app-main-container {
-      flex-direction: row;
-      align-items: center;
-      justify-content: end;  
-      padding-right: 0; 
-      height: 100vh;
-    }
-
-    .canvas-with-controls-container {
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      order: 2;
-      height: 100vh;
-    }
-
-    .canvas-frame-container {
-      height: 95vh;
-      width: auto;
-      margin: 0;
-    }
-
-    .stopmotion-controls {
-      height: fit-content;
-    }
-
-    .tools-navbar {
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 1rem;
-      height: 86vh;
-      min-width: 45px;
-      max-width: 60px;
-      padding: 16px 0;
-      overflow-y: auto;
-      flex-shrink: 0; /* Prevent navbar from shrinking */
-    }
-
-    .tools-container {
-      margin: 0;
-      display: flex;
-      order: 1;
-      align-self: flex-end;
-      margin-right: -2px;
-      max-width: 90%;
-    }
-
-    .tools-content {
-      border-right: 2px solid #7300ed;
-      border-top: none;
-      flex-direction: column;
-      padding: 16px 8px;
-      overflow-y: auto;
-      height: 86vh;
-      margin-right: 0;       /* Changed from -0.8rem */
-      background-color: #e0c1ff;
-      align-items: flex-end;
-      justify-content: start;
-    }
-
-    .currentSelected {
-      border-radius: 0% 50% 50% 0;
-      margin-top: 0;
-    }
-
-    .brush-options-container {
-      display: flex;
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: clamp(4px, 2vw, 16px);
-      justify-content: center;
-    }
-
-    .brush-options-container .icon {
-      min-width: 28px;
-      max-width: 45px;
-      width: clamp(28px, 3vw, 45px);  /* Responsive width between 28px and 45px */
-      height: auto;
-      aspect-ratio: 1;
-      padding: 2px;
-    }
-
-    .color-selection {
-      flex-direction: row;
-      align-items: flex-start;
-    }
-
-    /* .range-selector-container {
-      max-width: 25dvw; 
-    } */
-
-    .color-selection {
-      flex-direction: row;
-      align-items: center;
-      max-width: none; 
-      justify-content: center;
-      padding: 2px; 
-    }
-  }
-
-  @media screen and (orientation: portrait) {
-    .drawing-app-main-container {
-      flex-direction: column;
-      align-items: center;
-      justify-content: start;
-      padding-top: 2.6rem;
-      width: 100%;
-    }
-
-    .canvas-with-controls-container {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      order: 1;
-      width: 100%;
-    }
-
-    .stopmotion-controls {
-      position: relative;
-      background-color: #e0c1ff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 95vw;
-      height: auto;
-      min-height: 0;
-      max-height: 6dvh;
-      padding: 0;
-      margin: 0;
-    }
-
-    .canvas-frame-container {
-      width: 95vw;
-      max-width: 95vw;
-      order: 2;
-      margin: 0 auto;
-    }
-
-    .tools-container {
-      margin: 0;
-      margin-top: 0.4rem;
-      display: flex;
-      order: 2;
-      flex-direction: column;
-      align-items: center;
-      height: 100%;
-    }
-
-    .tools-content {
-      border-right: none;
-      border-top: 2px solid #7300ed;
-      background-color: #e0c1ff;
-      justify-content: space-around;
-      order: 2;
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .tools-navbar {
-      flex-direction: row;
-      order: 1;
-      align-items: center;
-      justify-content: center;
-      gap: 1rem;
-    }
-
-    .currentSelected {
-      box-shadow: 2px 2px #7300ed;
-      border-radius: 50% 50% 0 0;
-    }
-
-    .brush-options-container {
-      display: flex;
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: clamp(4px, 3vw, 16px);
-      padding: 8px;
-      width: 100%;
-      justify-content: center;
-    }
-
-    .brush-options-container .icon {
-      min-width: 28px;
-      max-width: 40px;
-      width: clamp(28px, 8vw, 40px);
-      height: auto;
-      aspect-ratio: 1;
-      padding: 2px;
-    }
-
-    .color-selection {
-      display: flex;
-      justify-content: space-between;
-      width: 100%;
-      max-height: 60%;
-      padding: 0px 16px;
-      gap: 16px;
-      align-items: center;
-    }
-
-    #eyeDropper {
-      min-width: 28px;
-      width: 28px;
-      height: 28px;
-    }
-  }
 </style>

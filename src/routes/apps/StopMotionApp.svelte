@@ -1,7 +1,6 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Drawing from './DrawingApp.svelte';
-  import { dlog } from '../../helpers/debugLog';
   import {
     STOPMOTION_MAX_FRAMES,
     STOPMOTION_FPS,
@@ -15,6 +14,11 @@
   export let drawing = null;
   let frames = 1;
   let currentFrame = 1;
+  let frameList;
+  let listHeight;
+  $: if (frameList && listHeight && currentFrame && frames) {
+    tick().then(() => frameList?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }));
+  }
   let framesArray = [];
   let playPreviewInterval = null;
 
@@ -130,7 +134,7 @@
           <div class="frames-controls">
             <button
               type="button"
-              id="playPause"
+              id="playPause" class:playing={playPreviewInterval !== null}
               class="stopmotion_button button--play-pause"
               on:click="{() => togglePlayPreview()}"
               on:keydown={(e) => e.key === 'Enter' && togglePlayPreview()}
@@ -154,8 +158,8 @@
           </div>
           
           <div class="frames-scroll-container">
-            <div class="frames-list">
-              {#each Array(frames) as _, index}
+            <div class="frames-list" bind:this={frameList} bind:clientHeight={listHeight}>
+              {#each Array.from({ length: frames }, (_, i) => i) as index}
                 <button 
                   type="button"
                   class="stopmotion__frame {currentFrame === index + 1 ? 'selected' : ''}"
@@ -174,7 +178,7 @@
                   {#if currentFrame === index + 1 && frames > 1}
                     <button
                       class="clear-button-styles stopmotion__delete"
-                      on:click={() => {
+                      on:click|stopPropagation={() => {
                         deleteFrame(index + 1);
                       }}
                     >
@@ -208,37 +212,43 @@
 
 <style>
 
-  .stopmotion__frames {
-    height: 100%;
-    justify-content: center;
-    align-items: center;
-  }
-
-  .stopmotion__frame {
-    width: clamp(28px, 4vh, 40px);
-    height: clamp(28px, 4vh, 40px);
-    min-height: 28px;
-    margin: 2px;
-    overflow: hidden;
+  .frames-container, .frames-controls, .frames-scroll-container, .frames-list {
     display: flex;
-    justify-content: center;
+    flex-direction: column;
     align-items: center;
+    gap: 6px;
+    min-height: 0;
+    width: 100%;
+  }
+  .frames-container { max-height: calc(var(--paper) - 12px); }
+  .frames-controls, .add-frame-container { flex: none; }
+  .frames-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+    touch-action: pan-y;
+  }
+  .frames-list :global(*) { touch-action: pan-y; }
+  .stopmotion_button, .stopmotion__frame {
     position: relative;
-    border: 2px solid #7300eb;
+    display: grid;
+    place-items: center;
+    width: var(--frame);
+    height: var(--frame);
+    flex: none;
+    border-radius: 50%;
     cursor: pointer;
-    border-radius: 8px;
-    flex-shrink: 0;
-  }
-
-  .stopmotion__frame:last-child {
+    background: white;
+    padding: 0;
+    margin: 0;
     border: none;
+    box-shadow: none;
   }
-
-  .stopmotion__frame.selected {
-    border-width: 4px;
-    transform: none;
-    margin: 4px;
-  }
+  .stopmotion_button img { width: 100%; }
+  .frames-list .stopmotion__frame { border-radius: 10px; overflow: hidden; }
+  .selected, .status--on, .playing { box-shadow: 3px 3px #7300ed; }
+  .add-frame-container .stopmotion__frame__index { font-size: calc(var(--frame) * .65); }
 
   .stopmotion__frame__background {
     position: absolute;
@@ -280,204 +290,5 @@
   .stopmotion__delete:hover {
     background: red;
   }
-
-  .stopmotion_button {
-    z-index: 13;
-    box-shadow: 2px 2px 0px #7300ed;
-    cursor: pointer;
-    padding: 0;
-    margin: 0;
-    border-radius: 50%;
-    width: clamp(28px, 4vh, 40px);
-    height:  clamp(28px, 4vh, 40px);
-  }
-
-  .status.status--on {
-    box-shadow: 2px 2px 0px #7300ed;
-  }
-
-  .status {
-    box-shadow: 2px 2px 0px rgba(115, 0, 237, 0.4);
-  }
-
-  .status > img {
-    opacity: 0.4;
-  }
-
-  .status.status--on img {
-    opacity: 1;
-  }
-
-  .stopmotion_button img {
-    width:  clamp(28px, 4vh, 40px);
-  }
-
-  .frames-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    overflow-y: auto;
-    padding: 0 8px;
-  }
-
-  .frames-container {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  }
-
-  .frames-controls {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 8px;
-    width: 50%;
-  }
-
-  .frames-scroll-container {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0; /* Important for proper scrolling */
-  }
-
-  .add-frame-container {
-    padding: 1px;
-    position: sticky;
-    right: 0;
-    background-color: #e0c1ff;
-    flex-shrink: 0;
-    z-index: 5;
-  }
-
-  .add-frame-container .stopmotion__frame {
-    border: none;
-  }
-
-  /* Make selected state more specific to ensure it applies */
-  .frames-list .stopmotion__frame.selected {
-    border-width: 4px;
-  }
-
-  /* Only remove border from add button */
-  .add-frame-container .stopmotion__frame {
-    border: none;
-  }
-
-  /* Base frame styles */
-  .frames-list .stopmotion__frame {
-    display: block;
-    width:  clamp(40px, 5vh, 80px);
-    min-height:  clamp(40px, 5vh, 80px);
-    margin: 4px;
-    overflow: hidden;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    position: relative;
-    border: 2px solid #7300eb;
-    cursor: pointer;
-    border-radius: 8px;
-  }
-
-  /* Selected frame */
-  .frames-list .stopmotion__frame.selected {
-    border-width: 4px;
-  }
-
-  /* Only remove border from add button */
-  .add-frame-container .stopmotion__frame {
-    border: none;
-  }
-  /* Update mobile styles */
-  @media only screen and (orientation: portrait) {
-    .stopmotion__frames {
-      max-height: unset;
-      top: unset;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 100vw;
-      justify-content: flex-start;
-      align-items: center;
-      height: clamp(50px, 6vh, 100px);
-      bottom: 0;
-      position: relative;
-    }
-
-    .frames-container {
-      flex-direction: row;
-      align-items: center;
-      width: 100%;
-      position: relative;
-    }
-
-    .frames-controls {
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      gap: 8px;
-      padding: 8px;
-      width: auto;
-      flex-shrink: 0;
-    }
-
-    .frames-scroll-container {
-      flex-direction: row;
-      overflow-x: auto;
-      overflow-y: hidden;
-      width: 0;
-      flex-grow: 1;
-      scrollbar-width: thin;
-      scrollbar-color: #7300ed #e0c1ff;
-    }
-
-    .frames-scroll-container::-webkit-scrollbar {
-      height: 8px;
-    }
-
-    .frames-scroll-container::-webkit-scrollbar-track {
-      background: #e0c1ff;
-      border-radius: 4px;
-    }
-
-    .frames-scroll-container::-webkit-scrollbar-thumb {
-      background: #7300ed;
-      border-radius: 4px;
-    }
-
-    .frames-scroll-container::-webkit-scrollbar-thumb:hover {
-      background: #5b00bc;
-    }
-
-    .frames-list {
-      flex-direction: row;
-      overflow-x: auto;
-      overflow-y: hidden;
-      padding: 2px;
-      flex-shrink: 0;
-      gap: 4px;
-    }
-
-    .add-frame-container {
-      padding: 8px 4px;
-      position: sticky;
-      right: 0;
-      background-color: #e0c1ff;
-      flex-shrink: 0;
-    }
-
-    .stopmotion__frame {
-      width: clamp(28px, 4vh, 40px);
-      height: clamp(28px, 4vh, 40px);
-      margin: 2px;
-    }
-
-    .stopmotion__frame__background {
-      width: 100%;
-      height: 100% !important;
-    }
-  }
-
 
 </style>

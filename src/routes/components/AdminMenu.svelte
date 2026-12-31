@@ -288,4 +288,14 @@
   .userInfo {
     margin-top: 20px;
   }
+
+  :global(body:has(.drawing-app-main-container)) .open-button {
+    position: fixed;
+    top: calc(4px + env(safe-area-inset-top));
+    right: calc(10px + env(safe-area-inset-right));
+    margin: 0;
+    width: 36px;
+    height: 36px;
+    box-shadow: none;
+  }
 </style>

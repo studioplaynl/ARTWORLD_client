@@ -113,4 +113,14 @@
   .red-icon {
     filter: invert(27%) sepia(51%) saturate(2878%) hue-rotate(346deg) brightness(104%) contrast(97%);
   }
+
+  :global(body:has(.drawing-app-main-container)) .top-controls {
+    top: calc(4px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
+  }
+  :global(body:has(.drawing-app-main-container)) .control-button {
+    width: 36px;
+    height: 36px;
+    box-shadow: none;
+  }
 </style>

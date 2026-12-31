@@ -167,44 +167,26 @@
       }).join('');
     }
 
-    let isAdjusting = false;
+    function refreshBrightness() {
+      createColorWheel();
+      // The selected point already uses the wheel's internal pixel coordinates.
+      const { x, y } = selectedPoint;
+      const pixel = ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data;
+      color = rgbToHex(pixel[0], pixel[1], pixel[2]);
+      dispatch('colorChange', { color });
+      redraw();
+      brightnessRafId = null;
+    }
+
     function handleBrightnessChange(event) {
-      if (brightnessRafId) cancelAnimationFrame(brightnessRafId);
-      
-      brightnessRafId = requestAnimationFrame(() => {
-        brightness = Number(event.target.value);
-        if (!isAdjusting) {
-          isAdjusting = true;
-          createColorWheel();
-          redraw();
-          const result = getColorAtPoint(
-            selectedPoint.x + canvas.getBoundingClientRect().left,
-            selectedPoint.y + canvas.getBoundingClientRect().top
-          );
-          if (result.isInBounds) {
-            color = result.color;
-            dispatch('colorChange', { color });
-          }
-          isAdjusting = false;
-        }
-        brightnessRafId = null;
-      });
+      brightness = Number(event.target.value);
+      if (!brightnessRafId) brightnessRafId = requestAnimationFrame(refreshBrightness);
     }
 
     function handleBrightnessEnd() {
       if (brightnessRafId) {
         cancelAnimationFrame(brightnessRafId);
-        brightnessRafId = null;
-      }
-      createColorWheel();
-      redraw();
-      const result = getColorAtPoint(
-        selectedPoint.x + canvas.getBoundingClientRect().left,
-        selectedPoint.y + canvas.getBoundingClientRect().top
-      );
-      if (result.isInBounds) {
-        color = result.color;
-        dispatch('colorChange', { color });
+        refreshBrightness();
       }
     }
 </script>
@@ -253,23 +235,17 @@
                 0 4px 12px rgba(0,0,0,0.1);
     touch-action: none;
     margin-right: 4px;
-    width: clamp(100px, 100%, 40dvw);
+    width: var(--wheel);
+    height: var(--wheel);
+    margin: 0;
   }
-  
-  canvas {
-    display: block;
-    cursor: crosshair;
-    touch-action: none;
-    width: clamp(100px, 100%, 40dvw);
-    height: clamp(100px, 100%, 40dvw);
-  }
-
+  canvas { width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
   .brightness-slider {
-    width: clamp(100px, 100%, 40dvw);
-    padding: 0;
-    margin-right: 4px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: var(--wheel);
   }
-
   input[type="range"] {
     width: 100%;
     -webkit-appearance: none;
@@ -307,75 +283,16 @@
     max-width: none;
   }
   
-  /* Portrait mode styles */
-  @media screen and (orientation: portrait) {
-    .color-picker-container {
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      width: 100%;
-      flex: 1;
-      gap: 8px;
-      padding: 0 8px;
-    }
-
-    .color-picker {
-      width: clamp(100px, 60vw, 30dvw);
-      margin: 0;
-    }
-
-    .brightness-slider {
-      width: 80px;
-      height: clamp(100px, 60vw, 30dvw);
-      margin: 0;
-      padding: 0 8px;
-      display: flex;
-      align-items: center;
-    }
-
-    input[type="range"] {
-      width: 80px;
-      transform: rotate(-90deg) translate(-50%, 0);
-      transform-origin: center left;
-    }
+  .color-picker-container {
+    --wheel: min(238px, 100cqh - 4px, 100cqw - 68px);
+    width: auto;
+    flex-direction: row;
+    align-items: center;
   }
-
-  /* Landscape mode styles */
-  @media screen and (orientation: landscape) {
-    .color-picker-container {
-      flex-direction: column;
-    }
-
-    input[type="range"] {
-      width: 100%;
-    }
-
-    .color-picker {
-      display: flex;
-      justify-content: flex-end;
-      border-radius: 50%;
-      overflow: hidden;
-      box-shadow: 0 0 0 1px rgba(0,0,0,0.1),
-                  0 4px 12px rgba(0,0,0,0.1);
-      touch-action: none;
-      margin-right: 4px;
-      width: clamp(100px, 100%, 34dvh);
-    }
-    
-    canvas {
-      display: block;
-      cursor: crosshair;
-      touch-action: none;
-      width: clamp(100px, 100%, 34dvh);
-      height: clamp(100px, 100%, 34dvh);
-    }
-
-    .brightness-slider {
-      width: clamp(100px, 100%, 34dvh);
-      padding: 0;
-      margin-right: 4px;
-    }
+  .brightness-slider input[type="range"] {
+    width: var(--wheel);
+    transform: rotate(-90deg);
+    grid-area: 1 / 1;
   }
-
-
+  .brightness-slider { grid-template-columns: 22px; }
 </style>
